@@ -1,0 +1,16 @@
+# ---- 源码子项目 ----
+*.exe
+*.pdb
+*.dll
+bin/
+obj/
+
+# 本地 PKI 私钥：绝不能进版本库
+pki/out/
+
+data/
+*.log
+*.tmp
+
+Thumbs.db
+desktop.ini

@@ -1,0 +1,174 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Text;
+using System.Web.Script.Serialization;
+
+namespace GhBooster
+{
+    public sealed class MirrorDef
+    {
+        public string Name;
+        public string Prefix;      // https://ghfast.top
+        public bool Enabled = true;
+        public string Note = "";
+        public bool Builtin = false;
+        // 运行期统计
+        public double SpeedScore = 0;    // bytes/sec 估算
+        public int FailCount = 0;
+        public int OkCount = 0;
+        public DateTime LastProbe = DateTime.MinValue;
+
+        public MirrorDef() { }
+        public MirrorDef(string name, string prefix, string note)
+        {
+            Name = name; Prefix = prefix.TrimEnd('/'); Note = note;
+        }
+
+        public string Build(string originalUrl)
+        {
+            return Prefix + "/" + originalUrl;
+        }
+
+        public override string ToString() { return Name + "  " + Prefix; }
+    }
+
+    public sealed class DownloadTaskCfg
+    {
+        public int Connections = 16;       // 并发连接数
+        public long ChunkSize = 1024 * 1024; // 分块大小 1MB
+        public string SaveDir;
+        public bool UseMirror = true;
+        public string FileName;
+    }
+
+    public sealed class AppSettings
+    {
+        public List<MirrorDef> Mirrors = new List<MirrorDef>();
+        public int Connections = 16;
+        public string SaveDir = "";
+        public string CloneDir = "";
+        public string LastCloneUrl = "";
+        public bool ProxyEnabled = false;
+        public int ProxyPort = 8899;
+        public bool SetSystemProxy = false;
+        public bool GlobalEnv = false;          // 全局加速：写 HTTP(S)_PROXY 环境变量
+        public bool AutoHosts = false;          // 自动 IP 优选：把 GitHub 域名写进 hosts 指向最优 IP
+        public bool WatchClipboard = true;
+        public bool AutoStart = false;
+        public bool MinimizeToTray = true;
+        // 克隆页的三个开关，下次打开保持上次的选择
+        public bool CloneUseMirror = true;
+        // 下载线路策略：0=自动推荐 1=仅直连IP 2=仅镜像
+        public int DownloadLineMode = 0;
+        public bool CloneShallow = false;
+        public bool ClonePartial = false;
+        public List<string> DisabledMirrors = new List<string>();
+
+        // ---- 系统代理快照 ----
+        // 启用加速前把用户原有的代理配置记下来，关闭时原样恢复。
+        // 否则用户如果本来配了公司代理或自己的 PAC，被我们一改就永久丢了。
+        public bool ProxyBackupValid = false;
+        public int BackupProxyEnable = 0;
+        public string BackupProxyServer = "";
+        public string BackupAutoConfigURL = "";
+        public string BackupProxyOverride = "";
+
+        // ---- 代理所有权（P0）----
+        // 只有 ProxyOwned=true 时，关闭加速才允许"恢复快照"。
+        // 没有所有权证明时一律 no-op——绝不按"用户没有代理"去清理，
+        // 否则用户自己配的 7890 / PAC 会被当成残留删掉。
+        public bool ProxyOwned = false;
+
+        // ---- 环境变量快照（P0-03）----
+        // 同样是所有权语义：只有 EnvProxyOwned=true 才恢复快照。
+        public bool EnvProxyOwned = false;
+        public string BackupEnvHttp = "";
+        public string BackupEnvHttps = "";
+        public string BackupEnvAll = "";
+        public string BackupEnvNoProxy = "";
+        public bool BackupEnvHttpExisted = false;
+        public bool BackupEnvHttpsExisted = false;
+        public bool BackupEnvAllExisted = false;
+        public bool BackupEnvNoProxyExisted = false;
+
+        public static AppSettings Default()
+        {
+            AppSettings s = new AppSettings();
+            s.Mirrors.Add(new MirrorDef("ghfast", "https://ghfast.top", "主力，国内快") { Builtin = true });
+            s.Mirrors.Add(new MirrorDef("gh-proxy", "https://gh-proxy.com", "稳定，可分摊") { Builtin = true });
+            s.Mirrors.Add(new MirrorDef("ghproxy.net", "https://ghproxy.net", "备用") { Builtin = true });
+            s.SaveDir = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
+            s.CloneDir = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Documents", "GitHub");
+            return s;
+        }
+    }
+
+    public static class SettingsStore
+    {
+        public static string FilePath
+        {
+            get { return Path.Combine(Util.DataDir, "settings.json"); }
+        }
+
+        public static AppSettings Load()
+        {
+            try
+            {
+                if (!File.Exists(FilePath)) return AppSettings.Default();
+                string json = File.ReadAllText(FilePath, Encoding.UTF8);
+                JavaScriptSerializer ser = new JavaScriptSerializer();
+                ser.MaxJsonLength = 4 * 1024 * 1024;
+                AppSettings s = ser.Deserialize<AppSettings>(json);
+                if (s == null) return AppSettings.Default();
+                if (s.Mirrors == null || s.Mirrors.Count == 0) s.Mirrors = AppSettings.Default().Mirrors;
+                if (string.IsNullOrEmpty(s.SaveDir)) s.SaveDir = AppSettings.Default().SaveDir;
+                if (string.IsNullOrEmpty(s.CloneDir)) s.CloneDir = AppSettings.Default().CloneDir;
+                // 老配置里没有 Builtin 标记的，按名字认一下内置镜像
+                foreach (MirrorDef m in s.Mirrors)
+                {
+                    if (!m.Builtin && (m.Prefix == "https://ghfast.top" || m.Prefix == "https://gh-proxy.com" || m.Prefix == "https://ghproxy.net"))
+                        m.Builtin = true;
+                    if (string.IsNullOrEmpty(m.Note)) m.Note = "";
+                }
+                if (s.Connections < 1 || s.Connections > 64) s.Connections = 16;
+                return s;
+            }
+            catch (Exception ex)
+            {
+                Util.Log("读取设置失败: " + ex.Message);
+                return AppSettings.Default();
+            }
+        }
+
+        public static void Save(AppSettings s)
+        {
+            try
+            {
+                JavaScriptSerializer ser = new JavaScriptSerializer();
+                ser.MaxJsonLength = 4 * 1024 * 1024;
+                string json = ser.Serialize(s);
+
+                // 原子写：先写临时文件再替换。
+                // 直接 File.WriteAllText 覆盖时，如果写到一半崩溃/断电，
+                // 留下的是半个 JSON，下次启动解析失败会静默回退默认值，
+                // 用户的下载目录、镜像配置全丢。
+                string tmp = FilePath + ".tmp";
+                File.WriteAllText(tmp, json, new UTF8Encoding(false));
+
+                if (File.Exists(FilePath))
+                {
+                    try { File.Replace(tmp, FilePath, FilePath + ".bak"); }
+                    catch { File.Copy(tmp, FilePath, true); try { File.Delete(tmp); } catch { } }
+                }
+                else
+                {
+                    File.Move(tmp, FilePath);
+                }
+            }
+            catch (Exception ex) { Util.Log("保存设置失败: " + ex.Message); }
+        }
+    }
+}
