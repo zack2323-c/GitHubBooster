@@ -357,7 +357,7 @@ namespace GhBooster
 
             _btnModeIp = new FlatButton();
             _btnModeIp.Text = "IP 加速";
-            _btnModeIp.Width = Theme.S(96);
+            _btnModeIp.Width = Theme.S(88);
             _btnModeIp.Height = Theme.S(36);
             _btnModeIp.Location = new Point(Theme.S(360), Theme.S(154));
             _btnModeIp.Click += delegate { SetLineMode(1); };
@@ -376,17 +376,17 @@ namespace GhBooster
             _lblConn = new Label();
             _lblConn.Text = "并发下载数";
             _lblConn.ForeColor = Theme.TextDim;
-            _lblConn.Font = Theme.F(9.5f);
+            _lblConn.Font = Theme.F(10f);
             _lblConn.AutoSize = false;
             _lblConn.TextAlign = ContentAlignment.MiddleLeft;
-            _lblConn.Size = Theme.S(78, 36);
+            _lblConn.Size = Theme.S(96, 36);
             _lblConn.Location = new Point(0, Theme.S(154));
             card.Controls.Add(_lblConn);
 
             _btnConn = new FlatButton();
             _btnConn.Width = Theme.S(88);
             _btnConn.Height = Theme.S(36);
-            _btnConn.Font = Theme.F(9.5f);
+            _btnConn.Font = Theme.F(10f);
             _btnConn.Location = new Point(0, Theme.S(154));
             _btnConn.Click += delegate { ShowConnMenu(); };
             card.Controls.Add(_btnConn);
