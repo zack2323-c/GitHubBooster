@@ -11,7 +11,7 @@ namespace GhBooster
         readonly MainForm _main;
         FlatButton _openLog, _openData;
         Toggle _tAutoStart, _tTray, _tClipboard, _tAutoRefreshHosts;
-        string _mirrorTab = "dl";
+        string _mirrorTab = "dl";   // 从设置恢复，见构造
         FlatButton _tabDl, _tabGit, _addMirrorBtn, _btnTestMirrors;
         Toggle _tAutoSelect;
         readonly List<Control> _mirrorRowCtrls = new List<Control>();
@@ -19,7 +19,7 @@ namespace GhBooster
         int _bodyOffset;
         int _bodyContentH;
         const int RowStart = 148;
-        const int RowStep = 34;
+        const int RowStep = 50;
         Label _secMirror;
         readonly List<DarkCheck> _mirrorChecks = new List<DarkCheck>();
 
@@ -46,7 +46,7 @@ namespace GhBooster
             _body.Location = new Point(0, Theme.S(ContentTop));
             Controls.Add(_body);
 
-            _card2 = Card(0, 208);
+            _card2 = Card(0, 196);
             _body.Controls.Add(_card2);
             _card2.Controls.Add(SectionTitle("常规", 26));
 
@@ -123,6 +123,9 @@ namespace GhBooster
             _addMirrorBtn.BringToFront();
             _tabDl.BringToFront();
             _tabGit.BringToFront();
+
+            // 恢复上次选中的镜像标签（按钮记忆）
+            _mirrorTab = _main.Settings.MirrorTab == "git" ? "git" : "dl";
 
             RefreshTabButtons();
             Resize += delegate { DoLayout(); };
@@ -270,7 +273,7 @@ namespace GhBooster
             }
 
             int rows = Math.Max(1, _mirrorChecks.Count);
-            _card3.Height = Math.Max(Theme.S(220), Theme.S(RowStart + rows * RowStep + 22));
+            _card3.Height = Math.Max(Theme.S(220), Theme.S(RowStart + rows * RowStep + 18));
             int card2Top = 0;
             int card3Top = _card2.Height + Theme.S(16);
             _bodyContentH = card3Top + _card3.Height + Theme.S(18);
@@ -287,6 +290,8 @@ namespace GhBooster
                         ? _card3.Width - Theme.S(26) - c.Width
                         : _card3.Width - Theme.S(186);
                 else if (c is FlatButton && ((FlatButton)c).Text == "删除") c.Left = _card3.Width - Theme.S(104);
+                else if (c is Label && (string)c.Tag == "mirror-detail")
+                    c.Width = Math.Max(Theme.S(180), _card3.Width - Theme.S(260));
             }
         }
 
@@ -364,8 +369,8 @@ namespace GhBooster
                 count++;
 
                 DarkCheck cb = new DarkCheck();
-                cb.Text = m.Name + "    " + m.Prefix + (string.IsNullOrEmpty(m.Note) ? "" : "   " + m.Note)
-                        + (m.LatencyMs >= 0 ? "    " + m.LatencyMs + " ms" : (m.LastProbe != DateTime.MinValue ? "    不可用" : ""));
+                // 第一行只放节点名和地址；测速详情放到下一行，避免长地址把延迟信息挤掉。
+                cb.Text = m.Name + "    " + m.Prefix;
                 cb.Checked = m.Enabled;
                 cb.Location = new Point(Theme.S(26), Theme.S(y));
                 cb.Height = Theme.S(28);
@@ -379,6 +384,24 @@ namespace GhBooster
                 };
                 _card3.Controls.Add(cb);
                 _mirrorChecks.Add(cb);
+
+                Label detail = new Label();
+                string note = string.IsNullOrEmpty(m.Note) ? "" : m.Note + " · ";
+                string status = m.LatencyMs >= 0
+                    ? "测速：" + m.LatencyMs + " ms"
+                    : (m.LastProbe != DateTime.MinValue ? "测速：不可用" : "尚未测速");
+                string when = m.LastProbe != DateTime.MinValue
+                    ? " · 上次 " + m.LastProbe.ToString("HH:mm:ss") : "";
+                detail.Text = note + status + when;
+                detail.ForeColor = m.LatencyMs >= 0 ? Theme.TextDim : Theme.TextFaint;
+                detail.Font = Theme.F(9f);
+                detail.AutoSize = false;
+                detail.TextAlign = ContentAlignment.MiddleLeft;
+                detail.Tag = "mirror-detail";
+                detail.Location = new Point(Theme.S(54), Theme.S(y + 30));
+                detail.Size = new Size(Math.Max(Theme.S(180), _card3.Width - Theme.S(260)), Theme.S(16));
+                _card3.Controls.Add(detail);
+                _mirrorRowCtrls.Add(detail);
 
                 FlatButton edit = new FlatButton();
                 edit.Text = "编辑";
@@ -424,6 +447,8 @@ namespace GhBooster
         void SetMirrorTab(string kind)
         {
             _mirrorTab = kind;
+            _main.Settings.MirrorTab = kind;   // 记住用户选的镜像标签
+            SettingsStore.Save(_main.Settings);
             RefreshTabButtons();
             RebuildMirrors();
         }

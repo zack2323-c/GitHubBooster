@@ -75,6 +75,8 @@ namespace GhBooster
         public List<string> DisabledMirrors = new List<string>();
         // 镜像节点管理中心：默认自动选择延迟最低节点
         public bool MirrorAutoSelect = true;
+        // 设置页镜像管理当前标签：dl=下载镜像 git=Git 镜像（记住上次选择）
+        public string MirrorTab = "dl";
         // 首次启动已做全量测速（之后只手动触发）
         public bool FirstRunProbeDone = false;
 
@@ -148,6 +150,7 @@ namespace GhBooster
             s.Connections = 5;
             s.AutoHosts = true;
             s.MirrorAutoSelect = true;
+            s.MirrorTab = "dl";
             s.WebLineMode = 1;
             s.WebExitMode = 0;
             s.AutoRefreshHosts = true;
@@ -184,6 +187,7 @@ namespace GhBooster
                 }
                 if (s.Connections < 1 || s.Connections > 64) s.Connections = 16;
                 if (s.WebLineMode != 0 && s.WebLineMode != 1) s.WebLineMode = 1;
+                if (s.MirrorTab != "dl" && s.MirrorTab != "git") s.MirrorTab = "dl";
                 return s;
             }
             catch (Exception ex)
