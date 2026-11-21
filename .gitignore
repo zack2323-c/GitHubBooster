@@ -8,6 +8,11 @@ obj/
 # 本地 PKI 私钥：绝不能进版本库
 pki/out/
 
+# 已从仓库移除，仅本地保留，防止 git add -A 时被重新带入
+pki/
+assets/make_icons.py
+assets/修复网络.cmd
+
 data/
 *.log
 *.tmp
