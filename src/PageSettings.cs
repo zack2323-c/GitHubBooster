@@ -6,170 +6,130 @@ using System.Windows.Forms;
 
 namespace GhBooster
 {
-    public sealed class PageSettings : PageBase
+    public sealed class PageSettings : PageBase, IMessageFilter
     {
         readonly MainForm _main;
-        FlatButton _cbConn;
-        FlatTextBox _dir;
-        FlatButton _browse, _openLog, _openData;
-        Toggle _tAutoStart, _tTray, _tClipboard;
-        FlatButton _btnModeAuto, _btnModeIp, _btnModeMirror;
+        FlatButton _openLog, _openData;
+        Toggle _tAutoStart, _tTray, _tClipboard, _tAutoRefreshHosts;
+        string _mirrorTab = "dl";
+        FlatButton _tabDl, _tabGit, _addMirrorBtn, _btnTestMirrors;
+        Toggle _tAutoSelect;
+        readonly List<Control> _mirrorRowCtrls = new List<Control>();
+        Panel _card2, _card3, _body;
+        int _bodyOffset;
+        int _bodyContentH;
+        const int RowStart = 148;
+        const int RowStep = 34;
+        Label _secMirror;
+        readonly List<DarkCheck> _mirrorChecks = new List<DarkCheck>();
 
-        /// <summary>造一个"线路模式"按钮</summary>
         FlatButton MakeModeBtn(string text, int x, int y, int w, EventHandler onClick)
         {
             FlatButton b = new FlatButton();
             b.Text = text;
-            b.Width = w;
-            b.Height = 26;
-            b.Location = new Point(x, y);
+            b.Width = Theme.S(w);
+            b.Height = Theme.S(34);
+            b.Location = new Point(Theme.S(x), Theme.S(y));
             b.Click += onClick;
             return b;
         }
-
-        /// <summary>切换下载线路策略（0 自动 / 1 仅 IP / 2 仅镜像）</summary>
-        void SetMode(int mode)
-        {
-            _main.Settings.DownloadLineMode = mode;
-            SettingsStore.Save(_main.Settings);
-            RefreshModeButtons();
-            _main.OnLineModeChanged();          // 同步三个页面右上角的线路标识
-            _main.Toast("下载线路：" + Util.DownloadModeName(mode));
-        }
-
-        static string ModeName(int mode)
-        {
-            if (mode == 1) return "只用 IP（直连）";
-            if (mode == 2) return "只用镜像";
-            return "自动推荐";
-        }
-
-        void RefreshModeButtons()
-        {
-            int m = _main.Settings.DownloadLineMode;
-            if (_btnModeAuto != null) { _btnModeAuto.Selected = m == 0; _btnModeAuto.Invalidate(); }
-            if (_btnModeIp != null) { _btnModeIp.Selected = m == 1; _btnModeIp.Invalidate(); }
-            if (_btnModeMirror != null) { _btnModeMirror.Selected = m == 2; _btnModeMirror.Invalidate(); }
-        }
-        Panel _card1, _card2, _card3;
-        readonly List<DarkCheck> _mirrorChecks = new List<DarkCheck>();
 
         public PageSettings(MainForm main)
         {
             _main = main;
             Title = "设置";
-            TitleIcon = IconFactory.SettingsIcon();
-            Subtitle = "连接数越多通常越快，但部分镜像会限制单 IP 并发，建议 16 ~ 24";
+            Subtitle = "托盘 / 开机启动 / 定时更换 IP / 镜像节点管理";
 
-            _card1 = Card(92, 132);
-            Controls.Add(_card1);
-            _card1.Controls.Add(SectionTitle("下载", 0));
+            // 标题固定，标题以下放可滚动内容；不挂 AutoScroll，滚轮滚动时不会出现白色滚动条。
+            _body = new Panel();
+            _body.BackColor = Theme.Bg;
+            _body.Location = new Point(0, Theme.S(ContentTop));
+            Controls.Add(_body);
 
-            _card1.Controls.Add(Hint("并发连接数", 24, 42));
-            _cbConn = new FlatButton();
-            _cbConn.Width = 92;
-            _cbConn.Height = 30;
-            _cbConn.Location = new Point(24, 62);
-            _cbConn.Click += delegate { ShowConnMenu(); };
-            _card1.Controls.Add(_cbConn);
+            _card2 = Card(0, 208);
+            _body.Controls.Add(_card2);
+            _card2.Controls.Add(SectionTitle("常规", 26));
 
-            _card1.Controls.Add(Hint("默认保存目录", 140, 44));
-            _dir = new FlatTextBox();
-            _dir.Location = new Point(140, 63);
-            _dir.Height = 32;
-            _dir.Font = Theme.F(9f);
-            _card1.Controls.Add(_dir);
-
-            _browse = new FlatButton();
-            _browse.Text = "浏览";
-            _browse.Width = 64;
-            _browse.Height = 32;
-            _browse.Location = new Point(300, 63);
-            _browse.Click += delegate
-            {
-                using (FolderBrowserDialog d = new FolderBrowserDialog())
-                {
-                    d.SelectedPath = _dir.Text;
-                    if (d.ShowDialog(this) == DialogResult.OK) SaveDir(d.SelectedPath);
-                }
-            };
-            _card1.Controls.Add(_browse);
-
-            _dir.EnterKey += delegate { SaveDir(_dir.Text); };
-
-            _card2 = Card(236, 132);
-            Controls.Add(_card2);
-            _card2.Controls.Add(SectionTitle("常规", 0));
-
-            _tTray = AddToggle(_card2, "关闭窗口时最小化到托盘", 24, 48);
-            _tAutoStart = AddToggle(_card2, "开机自动启动", 24, 84);
-            _tClipboard = AddToggle(_card2, "监听剪贴板：复制 GitHub 链接后自动填入", 400, 48);
+            _tTray = AddToggle(_card2, "关闭时最小化到托盘", 26, 64);
+            _tAutoStart = AddToggle(_card2, "开机自动启动", 26, 110);
+            _tClipboard = AddToggle(_card2, "监听剪贴板", 304, 64);
+            _tAutoRefreshHosts = AddToggle(_card2, "高级：定时更换 IP（每 5 分钟）", 26, 156);
 
             _tTray.Changed += delegate { _main.Settings.MinimizeToTray = _tTray.On; SettingsStore.Save(_main.Settings); };
             _tAutoStart.Changed += delegate { _main.Settings.AutoStart = _tAutoStart.On; _main.ApplySettings(); };
             _tClipboard.Changed += delegate { _main.Settings.WatchClipboard = _tClipboard.On; SettingsStore.Save(_main.Settings); };
+            _tAutoRefreshHosts.Changed += delegate
+            {
+                _main.Settings.AutoRefreshHosts = _tAutoRefreshHosts.On;
+                SettingsStore.Save(_main.Settings);
+                _main.OnAutoRefreshHostsChanged();
+                _main.Toast(_tAutoRefreshHosts.On ? "已开启定时更换 IP" : "已关闭定时更换 IP（只手动刷新）");
+            };
 
-            // ---- 下载线路策略（三选一）----
-            Label lblMode = new Label();
-            lblMode.Text = "下载线路";
-            lblMode.Font = Theme.F(9.5f);
-            lblMode.ForeColor = Theme.Text;
-            lblMode.AutoSize = true;
-            lblMode.Location = new Point(400, 84);
-            _card2.Controls.Add(lblMode);
-
-            _btnModeAuto = MakeModeBtn("自动推荐", 490, 80, 88, delegate { SetMode(0); });
-            _btnModeIp = MakeModeBtn("只用 IP", 582, 80, 80, delegate { SetMode(1); });
-            _btnModeMirror = MakeModeBtn("只用镜像", 666, 80, 88, delegate { SetMode(2); });
-            _card2.Controls.Add(_btnModeAuto);
-            _card2.Controls.Add(_btnModeIp);
-            _card2.Controls.Add(_btnModeMirror);
-
-            Label lblModeHint = new Label();
-            lblModeHint.Text = "自动推荐 = 直连和镜像一起测，谁快用谁";
-            lblModeHint.Font = Theme.F(8f);
-            lblModeHint.ForeColor = Theme.TextFaint;
-            lblModeHint.AutoSize = true;
-            lblModeHint.Location = new Point(400, 112);
-            _card2.Controls.Add(lblModeHint);
-
-            _card3 = Card(380, 200);
-            Controls.Add(_card3);
-            _card3.Controls.Add(SectionTitle("下载镜像", 0));
+            _card3 = Card(0, 272);
+            _body.Controls.Add(_card3);
+            _secMirror = SectionTitle("镜像节点管理中心", 26);
+            _card3.Controls.Add(_secMirror);
 
             _openLog = new FlatButton();
             _openLog.Text = "打开日志";
-            _openLog.Width = 90;
-            _openLog.Height = 28;
+            _openLog.Width = Theme.S(112);
+            _openLog.Height = Theme.S(32);
             _openLog.Click += delegate { OpenLogSafe(); };
             _card3.Controls.Add(_openLog);
 
             _openData = new FlatButton();
             _openData.Text = "数据目录";
-            _openData.Width = 90;
-            _openData.Height = 28;
+            _openData.Width = Theme.S(112);
+            _openData.Height = Theme.S(32);
             _openData.Click += delegate { OpenDataSafe(); };
             _card3.Controls.Add(_openData);
 
+            // ---- 标签页：下载镜像 / Git 镜像 ----
+            _tabDl = MakeModeBtn("下载镜像", 26, 60, 108, delegate { SetMirrorTab("dl"); });
+            _tabGit = MakeModeBtn("Git 镜像", 144, 60, 100, delegate { SetMirrorTab("git"); });
+            _card3.Controls.Add(_tabDl);
+            _card3.Controls.Add(_tabGit);
+
+            _tAutoSelect = AddToggle(_card3, "自动优选（延迟最低）", 26, 104);
+            _tAutoSelect.Changed += delegate
+            {
+                _main.Settings.MirrorAutoSelect = _tAutoSelect.On;
+                SettingsStore.Save(_main.Settings);
+                _main.Toast(_tAutoSelect.On ? "已开启镜像自动优选" : "已关闭镜像自动优选");
+            };
+
+            _addMirrorBtn = new FlatButton();
+            _addMirrorBtn.Text = "+ 添加节点";
+            _addMirrorBtn.Width = Theme.S(132);
+            _addMirrorBtn.Height = Theme.S(34);
+            _addMirrorBtn.Location = new Point(0, Theme.S(60));
+            _btnTestMirrors = new FlatButton();
+            _btnTestMirrors.Text = "测速";
+            _btnTestMirrors.Width = Theme.S(76);
+            _btnTestMirrors.Height = Theme.S(32);
+            _btnTestMirrors.Location = new Point(0, Theme.S(16));
+            _btnTestMirrors.Click += delegate { ProbeMirrors(); };
+            _card3.Controls.Add(_btnTestMirrors);
+
+            _addMirrorBtn.Click += delegate { AddMirror(); };
+            _card3.Controls.Add(_addMirrorBtn);
+
+            // 透明 Label 的控件框比文字宽，窄窗口下可能压住右侧按钮并吃掉点击；
+            // 交互控件统一提到最上层，保证任何时候都点得到。
+            _openLog.BringToFront();
+            _openData.BringToFront();
+            _btnTestMirrors.BringToFront();
+            _addMirrorBtn.BringToFront();
+            _tabDl.BringToFront();
+            _tabGit.BringToFront();
+
+            RefreshTabButtons();
             Resize += delegate { DoLayout(); };
             DoLayout();
             LoadValues();
         }
 
-        void SaveDir(string dir)
-        {
-            if (string.IsNullOrEmpty(dir)) return;
-            _main.Settings.SaveDir = dir;
-            SettingsStore.Save(_main.Settings);
-            _dir.Text = dir;
-            _main.Toast("保存目录已更新");
-        }
-
-        /// <summary>
-        /// 打开日志：真正调用系统打开。
-        /// 四条回退通道（Shell.Application → shell COM → ShellExecute → CreateProcess），
-        /// 失败时把每一条的结果都写进日志。
-        /// </summary>
         void OpenLogSafe() { PageAbout.OpenLogAction(this); }
 
         void OpenDataSafe() { PageAbout.OpenDataAction(this); }
@@ -180,39 +140,19 @@ namespace GhBooster
                 MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
 
-        void ShowConnMenu()
-        {
-            ContextMenuStrip m = new ContextMenuStrip();
-            m.Renderer = new DarkMenuRenderer();
-            m.BackColor = Theme.Card;
-            m.ForeColor = Theme.Text;
-            m.ShowImageMargin = false;
-            foreach (int n in new[] { 4, 8, 12, 16, 24, 32, 48, 64 })
-            {
-                int v = n;
-                ToolStripMenuItem it = new ToolStripMenuItem(n + (n == 16 ? "  (推荐)" : ""));
-                it.ForeColor = Theme.Text;
-                it.Click += delegate
-                {
-                    _main.Settings.Connections = v;
-                    SettingsStore.Save(_main.Settings);
-                    _cbConn.Text = v + " 条";
-                };
-                m.Items.Add(it);
-            }
-            m.Show(_cbConn, new Point(0, _cbConn.Height + 2));
-        }
-
         Panel Card(int top, int height)
         {
             Panel p = new Panel();
             p.BackColor = Theme.Card;
-            p.Location = new Point(32, top);
-            p.Height = height;
+            p.Location = new Point(Theme.S(36), Theme.S(top));
+            p.Height = Theme.S(height);
             p.Paint += delegate (object s, PaintEventArgs e)
             {
-                Theme.FillRound(e.Graphics, new Rectangle(0, 0, p.Width - 1, p.Height - 1), 10, Theme.Card);
-                Theme.DrawRound(e.Graphics, new Rectangle(0, 0, p.Width - 1, p.Height - 1), 10, Theme.Border, 1);
+                Rectangle r = new Rectangle(0, 0, p.Width - 1, p.Height - 1);
+                Theme.FillRound(e.Graphics, r, Theme.S(12), Theme.Card);
+                Theme.DrawRound(e.Graphics, r, Theme.S(12), Theme.Border, 1);
+                using (Pen pen = new Pen(ColorTranslator.FromHtml("#21262D")))
+                    e.Graphics.DrawLine(pen, Theme.S(26), Theme.S(56), p.Width - Theme.S(26), Theme.S(56));
             };
             return p;
         }
@@ -221,10 +161,12 @@ namespace GhBooster
         {
             Label l = new Label();
             l.Text = text;
-            l.Font = Theme.F(10.5f, FontStyle.Bold);
+            l.Font = Theme.F(13f, FontStyle.Bold);
             l.ForeColor = Theme.Text;
-            l.AutoSize = true;
-            l.Location = new Point(24 + x, 14);
+            l.AutoSize = false;
+            l.TextAlign = ContentAlignment.MiddleLeft;
+            l.Location = new Point(Theme.S(x), Theme.S(16));
+            l.Size = Theme.S(400, 32);
             return l;
         }
 
@@ -233,66 +175,201 @@ namespace GhBooster
             Label l = new Label();
             l.Text = text;
             l.ForeColor = Theme.TextDim;
-            l.Font = Theme.F(8.5f);
-            l.AutoSize = true;
-            l.Location = new Point(x, y);
+            l.Font = Theme.F(9.5f);
+            l.AutoSize = false;
+            l.TextAlign = ContentAlignment.MiddleLeft;
+            l.Location = new Point(Theme.S(x), Theme.S(y));
+            l.Size = Theme.S(400, 24);
             return l;
         }
 
         Toggle AddToggle(Panel card, string text, int x, int y)
         {
             Toggle t = new Toggle();
-            t.Location = new Point(x, y);
+            t.Size = Theme.S(50, 28);
+            t.Location = new Point(Theme.S(x), Theme.S(y));
             card.Controls.Add(t);
             Label l = new Label();
             l.Text = text;
             l.ForeColor = Theme.Text;
-            l.Font = Theme.F(9.5f);
-            l.AutoSize = true;
-            l.Location = new Point(x + 56, y + 3);
+            l.Font = Theme.F(10f);
+            l.AutoSize = false;
+            l.TextAlign = ContentAlignment.MiddleLeft;
+            l.Location = new Point(Theme.S(x + 64), Theme.S(y - 1));
+            l.Size = Theme.S(400, 30);
             card.Controls.Add(l);
+            t.Tag = l;
+            // Label 的透明控件框比文字宽，先加的文字可能压住开关；
+            // 开关永远置于顶层，保证任何缩放比例下都看得见、点得到。
+            l.BringToFront();
+            t.BringToFront();
             return t;
         }
 
         void DoLayout()
         {
-            if (_card1 == null) return;
-            _card1.Width = Width - 64;
-            _card2.Width = Width - 64;
-            _card3.Width = Width - 64;
-            _card3.Height = Math.Max(150, Height - 380 - 20);
-            _dir.Width = Math.Max(120, _card1.Width - 140 - 76);
-            _browse.Left = _card1.Width - 76;
-            _openLog.Left = _card3.Width - 200;
-            _openLog.Top = 12;
-            _openData.Left = _card3.Width - 104;
-            _openData.Top = 12;
-            foreach (DarkCheck c in _mirrorChecks) c.Width = _card3.Width - 48;
+            if (_card2 == null || _card3 == null || _body == null) return;
+
+            int bodyTop = Theme.S(ContentTop);
+            _body.Bounds = new Rectangle(0, bodyTop, Math.Max(1, Width),
+                Math.Max(Theme.S(120), Height - bodyTop - Theme.S(18)));
+
+            int cw = Math.Max(Theme.S(320), Width - Theme.S(72));
+            _card2.Width = cw;
+            _card3.Width = cw;
+            _card2.Left = Theme.S(36);
+            _card3.Left = Theme.S(36);
+
+            // 第二列开关固定在 x=304，窄窗口时自动换成短文案。
+            if (_tClipboard != null && _tClipboard.Tag is Label)
+            {
+                Label lb = (Label)_tClipboard.Tag;
+                string full = "监听剪贴板：复制 GitHub 链接后自动填入";
+                string shortText = "监听剪贴板：复制链接自动填入";
+                _tClipboard.Left = Theme.S(304);
+                lb.Left = Theme.S(368);
+                lb.Width = Math.Max(Theme.S(120), _card2.Width - lb.Left - Theme.S(16));
+                lb.Text = Theme.TextW(full, 10f, FontStyle.Regular) <= lb.Width ? full : shortText;
+                _tClipboard.BringToFront();
+                lb.BringToFront();
+            }
+
+            if (_tTray != null && _tTray.Tag is Label && _tClipboard != null)
+            {
+                Label trayLabel = (Label)_tTray.Tag;
+                trayLabel.Width = Math.Max(Theme.S(120),
+                    _tClipboard.Left - trayLabel.Left - Theme.S(12));
+            }
+            if (_tAutoRefreshHosts != null && _tAutoRefreshHosts.Tag is Label)
+            {
+                Label ar = (Label)_tAutoRefreshHosts.Tag;
+                ar.Width = Math.Max(Theme.S(200), _card2.Width - ar.Left - Theme.S(16));
+            }
+
+            // 按钮分区：顶部只放测速 / 打开日志 / 数据目录，第二行放标签页和添加节点，
+            // 自动优选单独一行，避免几组按钮挤在同一行互相遮挡。
+            _openData.Top = Theme.S(16);
+            _openData.Left = _card3.Width - Theme.S(26) - _openData.Width;
+            _openLog.Top = Theme.S(16);
+            _openLog.Left = _openData.Left - Theme.S(10) - _openLog.Width;
+            _btnTestMirrors.Top = Theme.S(16);
+            _btnTestMirrors.Left = _openLog.Left - Theme.S(10) - _btnTestMirrors.Width;
+            if (_secMirror != null)
+                _secMirror.Width = Math.Max(Theme.S(150), _btnTestMirrors.Left - Theme.S(38));
+
+            _addMirrorBtn.Top = Theme.S(60);
+            _addMirrorBtn.Left = _card3.Width - Theme.S(26) - _addMirrorBtn.Width;
+
+            if (_tAutoSelect != null && _tAutoSelect.Tag is Label)
+            {
+                Label al = (Label)_tAutoSelect.Tag;
+                int avail = _card3.Width - al.Left - Theme.S(26);
+                al.Width = Math.Max(Theme.S(120), avail);
+                string fullAuto = "自动优选（延迟最低）";
+                al.Text = Theme.TextW(fullAuto, 10f, FontStyle.Regular) <= avail ? fullAuto : "自动优选";
+            }
+
+            int rows = Math.Max(1, _mirrorChecks.Count);
+            _card3.Height = Math.Max(Theme.S(220), Theme.S(RowStart + rows * RowStep + 22));
+            int card2Top = 0;
+            int card3Top = _card2.Height + Theme.S(16);
+            _bodyContentH = card3Top + _card3.Height + Theme.S(18);
+            ClampBodyOffset();
+            _card2.Top = card2Top - _bodyOffset;
+            _card3.Top = card3Top - _bodyOffset;
+
+            foreach (DarkCheck c in _mirrorChecks)
+                c.Width = Math.Max(Theme.S(200), _card3.Width - Theme.S(240));
+            foreach (Control c in _mirrorRowCtrls)
+            {
+                if (c is FlatButton && ((FlatButton)c).Text == "编辑")
+                    c.Left = (string)c.Tag == "builtin"
+                        ? _card3.Width - Theme.S(26) - c.Width
+                        : _card3.Width - Theme.S(186);
+                else if (c is FlatButton && ((FlatButton)c).Text == "删除") c.Left = _card3.Width - Theme.S(104);
+            }
+        }
+
+        int BodyScrollMax()
+        {
+            return Math.Max(0, _bodyContentH - _body.ClientSize.Height);
+        }
+
+        void ClampBodyOffset()
+        {
+            int max = BodyScrollMax();
+            if (max <= 0) _bodyOffset = 0;
+            else if (_bodyOffset > max) _bodyOffset = max;
+            else if (_bodyOffset < 0) _bodyOffset = 0;
+        }
+
+        bool ScrollBody(int delta)
+        {
+            int max = BodyScrollMax();
+            if (max <= 0) { _bodyOffset = 0; return false; }
+            int next = _bodyOffset + delta;
+            if (next < 0) next = 0;
+            if (next > max) next = max;
+            if (next == _bodyOffset) return false;
+            _bodyOffset = next;
+            _card2.Top = -_bodyOffset;
+            _card3.Top = (_card2.Height + Theme.S(16)) - _bodyOffset;
+            _body.Invalidate();
+            return true;
+        }
+
+        public bool PreFilterMessage(ref Message m)
+        {
+            if (m.Msg != 0x020A || !Visible || !IsHandleCreated) return false; // WM_MOUSEWHEEL
+            if (_body == null || BodyScrollMax() <= 0) return false;
+            Point pos = Cursor.Position;
+            if (!_body.RectangleToScreen(_body.ClientRectangle).Contains(pos)) return false;
+            int delta = (short)((long)m.WParam >> 16);
+            return ScrollBody(-(delta * Theme.S(56) / 120));
+        }
+
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            Application.AddMessageFilter(this);
+        }
+
+        protected override void OnHandleDestroyed(EventArgs e)
+        {
+            Application.RemoveMessageFilter(this);
+            base.OnHandleDestroyed(e);
         }
 
         void LoadValues()
         {
-            _cbConn.Text = _main.Settings.Connections + " 条";
-            _dir.Text = _main.Settings.SaveDir;
             _tTray.On = _main.Settings.MinimizeToTray;
             _tAutoStart.On = _main.Settings.AutoStart;
             _tClipboard.On = _main.Settings.WatchClipboard;
-            RefreshModeButtons();
+            if (_tAutoSelect != null) _tAutoSelect.On = _main.Settings.MirrorAutoSelect;
+            if (_tAutoRefreshHosts != null) _tAutoRefreshHosts.On = _main.Settings.AutoRefreshHosts;
         }
 
         public void RebuildMirrors()
         {
             foreach (DarkCheck c in _mirrorChecks) { _card3.Controls.Remove(c); c.Dispose(); }
             _mirrorChecks.Clear();
-            int y = 44;
+            foreach (Control c in _mirrorRowCtrls) { _card3.Controls.Remove(c); c.Dispose(); }
+            _mirrorRowCtrls.Clear();
+
+            int y = RowStart;
+            int count = 0;
             foreach (MirrorDef m in _main.Settings.Mirrors)
             {
+                if ((m.Kind ?? "dl") != _mirrorTab) continue;
+                count++;
+
                 DarkCheck cb = new DarkCheck();
-                cb.Text = m.Name + "    " + m.Prefix + "   " + m.Note;
+                cb.Text = m.Name + "    " + m.Prefix + (string.IsNullOrEmpty(m.Note) ? "" : "   " + m.Note)
+                        + (m.LatencyMs >= 0 ? "    " + m.LatencyMs + " ms" : (m.LastProbe != DateTime.MinValue ? "    不可用" : ""));
                 cb.Checked = m.Enabled;
-                cb.Location = new Point(24, y);
-                cb.Height = 22;
-                cb.Width = _card3.Width - 48;
+                cb.Location = new Point(Theme.S(26), Theme.S(y));
+                cb.Height = Theme.S(28);
+                cb.Width = Math.Max(Theme.S(200), _card3.Width - Theme.S(240));
                 DarkCheck cc = cb;
                 MirrorDef mm = m;
                 cb.Changed += delegate
@@ -302,8 +379,140 @@ namespace GhBooster
                 };
                 _card3.Controls.Add(cb);
                 _mirrorChecks.Add(cb);
-                y += 28;
+
+                FlatButton edit = new FlatButton();
+                edit.Text = "编辑";
+                edit.Tag = m.Builtin ? "builtin" : "normal";
+                edit.Width = Theme.S(72);
+                edit.Height = Theme.S(28);
+                edit.Location = new Point(_card3.Width - Theme.S(186), Theme.S(y));
+                edit.Click += delegate { EditMirror(mm); };
+                _card3.Controls.Add(edit);
+                _mirrorRowCtrls.Add(edit);
+
+                if (!m.Builtin)
+                {
+                    FlatButton del = new FlatButton();
+                    del.Text = "删除";
+                    del.Width = Theme.S(72);
+                    del.Height = Theme.S(28);
+                    del.Location = new Point(_card3.Width - Theme.S(104), Theme.S(y));
+                    del.Click += delegate { DeleteMirror(mm); };
+                    _card3.Controls.Add(del);
+                    _mirrorRowCtrls.Add(del);
+                }
+                y += RowStep;
             }
+
+            if (count == 0)
+            {
+                Label empty = new Label();
+                empty.Text = "这个分类还没有节点，点「+ 添加节点」新增";
+                empty.ForeColor = Theme.TextFaint;
+                empty.Font = Theme.F(9.5f);
+                empty.AutoSize = false;
+                empty.Location = new Point(Theme.S(26), Theme.S(RowStart));
+                empty.Size = Theme.S(400, 26);
+                _card3.Controls.Add(empty);
+                _mirrorRowCtrls.Add(empty);
+            }
+
+            // 行数变化会改变卡片需要的高度，必须重新排版，否则最后一行的按钮会被卡片下沿裁掉。
+            DoLayout();
+        }
+
+        void SetMirrorTab(string kind)
+        {
+            _mirrorTab = kind;
+            RefreshTabButtons();
+            RebuildMirrors();
+        }
+
+        void RefreshTabButtons()
+        {
+            if (_tabDl != null) { _tabDl.Primary = _mirrorTab == "dl"; _tabDl.Invalidate(); }
+            if (_tabGit != null) { _tabGit.Primary = _mirrorTab == "git"; _tabGit.Invalidate(); }
+        }
+
+        /// <summary>对当前分类的启用镜像逐个测速，结果显示在每行后面</summary>
+        void ProbeMirrors()
+        {
+            List<MirrorDef> list = new List<MirrorDef>();
+            foreach (MirrorDef m in _main.Settings.Mirrors)
+                if ((m.Kind ?? "dl") == _mirrorTab && m.Enabled) list.Add(m);
+            if (list.Count == 0) { _main.Toast("当前分类没有启用的镜像节点"); return; }
+            _main.Toast("开始测速 " + list.Count + " 个镜像…");
+            System.Threading.Tasks.Task.Run(delegate
+            {
+                foreach (MirrorDef m in list)
+                {
+                    int ms = -1;
+                    try
+                    {
+                        System.Diagnostics.Stopwatch sw = System.Diagnostics.Stopwatch.StartNew();
+                        using (System.Net.Http.HttpClient c = new System.Net.Http.HttpClient())
+                        {
+                            c.Timeout = TimeSpan.FromSeconds(6);
+                            string u = m.Build("https://raw.githubusercontent.com/torvalds/linux/master/README");
+                            System.Net.Http.HttpResponseMessage resp = c.GetAsync(u).GetAwaiter().GetResult();
+                            if (resp.IsSuccessStatusCode) ms = (int)sw.ElapsedMilliseconds;
+                        }
+                    }
+                    catch { }
+                    m.LatencyMs = ms;
+                    m.LastProbe = DateTime.Now;
+                }
+                SettingsStore.Save(_main.Settings);
+                try
+                {
+                    BeginInvoke(new Action(delegate
+                    {
+                        RebuildMirrors();
+                        _main.Toast("镜像测速完成");
+                    }));
+                }
+                catch { }
+            });
+        }
+
+        void AddMirror()
+        {
+            using (MirrorDialog d = new MirrorDialog(null))
+            {
+                if (d.ShowDialog(this) != DialogResult.OK || d.Result == null) return;
+                d.Result.Kind = _mirrorTab;
+                _main.Settings.Mirrors.Add(d.Result);
+                SettingsStore.Save(_main.Settings);
+                RebuildMirrors();
+                _main.OnLineModeChanged();
+                _main.Toast("已添加镜像：" + d.Result.Name);
+            }
+        }
+
+        void EditMirror(MirrorDef m)
+        {
+            if (m == null) return;
+            using (MirrorDialog d = new MirrorDialog(m))
+            {
+                if (d.ShowDialog(this) != DialogResult.OK) return;
+                SettingsStore.Save(_main.Settings);
+                RebuildMirrors();
+                _main.OnLineModeChanged();
+                _main.Toast("已保存镜像：" + m.Name);
+            }
+        }
+
+        void DeleteMirror(MirrorDef m)
+        {
+            if (m == null || m.Builtin) return;
+            if (!ConfirmDialog.Ask(this, "删除镜像节点",
+                "确定删除「" + m.Name + "」吗？\r\n\r\n内置节点不能删除，只能禁用。",
+                "删除", "取消")) return;
+            _main.Settings.Mirrors.Remove(m);
+            SettingsStore.Save(_main.Settings);
+            RebuildMirrors();
+            _main.OnLineModeChanged();
+            _main.Toast("已删除镜像：" + m.Name);
         }
 
         protected override void OnVisibleChanged(EventArgs e)

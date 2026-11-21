@@ -231,7 +231,7 @@ namespace GhBooster
                         await ns.WriteAsync(ok, 0, ok.Length).ConfigureAwait(false);
                         using (upstream)
                         {
-                            await Pump(ns, upstream.GetStream(), ct).ConfigureAwait(false);
+                            await Pump(ns, upstream.GetStream(), ct, host, true).ConfigureAwait(false);
                         }
                     }
                     else
@@ -296,7 +296,7 @@ namespace GhBooster
                 byte[] req = Encoding.UTF8.GetBytes(sb.ToString());
                 NetworkStream us = upstream.GetStream();
                 await us.WriteAsync(req, 0, req.Length).ConfigureAwait(false);
-                await Pump(client, us, ct).ConfigureAwait(false);
+                await Pump(client, us, ct, host, false).ConfigureAwait(false);
             }
         }
 
@@ -324,54 +324,105 @@ namespace GhBooster
             }
             targets.Add(host);
 
-            for (int ti = 0; ti < targets.Count; ti++)
+            // 并行竞速：前 3 个优选 IP 同时连，2.5 秒内先连上的胜出。
+            // 原来是顺序试（每个最多 2×5 秒），弱网下光建连就能拖十几秒。
+            int raceN = Math.Min(3, Math.Max(0, targets.Count - 1));
+            if (raceN > 0)
             {
-                string t = targets[ti];
-                bool isPicked = ti < targets.Count - 1;
-                for (int attempt = 0; attempt < 2; attempt++)
+                List<Task<KeyValuePair<string, TcpClient>>> races = new List<Task<KeyValuePair<string, TcpClient>>>();
+                for (int i = 0; i < raceN; i++)
                 {
-                    TcpClient c = new TcpClient();
-                    try
+                    string ip = targets[i];
+                    races.Add(Task.Run(async delegate
                     {
-                        c.NoDelay = true;
-                        Task conn = c.ConnectAsync(t, port);
-                        Task done = await Task.WhenAny(conn, Task.Delay(5000, ct)).ConfigureAwait(false);
-                        if (done == conn && c.Connected)
+                        try
                         {
-                            Util.Log("代理连接 {0}:{1} -> {2} (候选序{3})", host, port, t, ti);
-                            // T-2：连上了，报告成功（解除该 IP 的失败计数/拉黑）
-                            if (isPicked) IpHealthTracker.ReportSuccess(t, -1, -1);
-                            return c;
+                            TcpClient c = new TcpClient();
+                            c.NoDelay = true;
+                            Task conn = c.ConnectAsync(ip, port);
+                            Task done = await Task.WhenAny(conn, Task.Delay(2500)).ConfigureAwait(false);
+                            if (done == conn && c.Connected)
+                                return new KeyValuePair<string, TcpClient>(ip, c);
+                            try { c.Close(); } catch { }
                         }
-                        c.Close();
-                        if (isPicked) IpHealthTracker.ReportFailure(t, "TCP 连接超时");
-                    }
-                    catch (Exception ex)
-                    {
-                        try { c.Close(); } catch { }
-                        if (isPicked) IpHealthTracker.ReportFailure(t, ex.Message);
-                        LastError = ex.Message;
-                    }
+                        catch { }
+                        return new KeyValuePair<string, TcpClient>(ip, null);
+                    }));
                 }
-                if (isPicked) Util.Log("候选 {0} 连不上，换下一个", t);
+                while (races.Count > 0)
+                {
+                    Task<KeyValuePair<string, TcpClient>> done = await Task.WhenAny(races).ConfigureAwait(false);
+                    races.Remove(done);
+                    KeyValuePair<string, TcpClient> kv = default(KeyValuePair<string, TcpClient>);
+                    try { kv = await done.ConfigureAwait(false); } catch { }
+                    if (kv.Value != null)
+                    {
+                        Util.Log("代理连接 {0}:{1} -> {2} (并行竞速)", host, port, kv.Key);
+                        _lastPickedIp = kv.Key;
+                        return kv.Value;
+                    }
+                    if (!string.IsNullOrEmpty(kv.Key)) IpHealthTracker.ReportFailure(kv.Key, "并行竞速连接失败");
+                }
             }
+
+            // 竞速都没连上：退回系统 DNS 直连
+            try
+            {
+                TcpClient c = new TcpClient();
+                c.NoDelay = true;
+                Task conn = c.ConnectAsync(host, port);
+                Task done = await Task.WhenAny(conn, Task.Delay(5000, ct)).ConfigureAwait(false);
+                if (done == conn && c.Connected)
+                {
+                    Util.Log("代理连接 {0}:{1} -> 系统 DNS", host, port);
+                    _lastPickedIp = null;
+                    return c;
+                }
+                try { c.Close(); } catch { }
+            }
+            catch (Exception ex) { LastError = ex.Message; }
 
             if (smart) IpPicker.Invalidate(host);
             return null;
         }
 
-        async Task Pump(NetworkStream a, NetworkStream b, CancellationToken ct)
+        string _lastPickedIp;   // 本次上游连接实际使用的优选 IP（未用优选时为 null）
+
+        // ---- 失败统计：给网页加速页的「当前线路」区块用 ----
+        public static int StatSuccess;
+        public static int StatFail;
+        public static string StatLastFail = "";
+        public static string StatLastIp = "";
+
+        static void ReportStat(bool ok, string ip, string reason)
+        {
+            try
+            {
+                if (ok) System.Threading.Interlocked.Increment(ref StatSuccess);
+                else
+                {
+                    System.Threading.Interlocked.Increment(ref StatFail);
+                    StatLastFail = reason ?? "";
+                }
+                if (!string.IsNullOrEmpty(ip)) StatLastIp = ip;
+            }
+            catch { }
+        }
+
+        async Task<bool> Pump(NetworkStream a, NetworkStream b, CancellationToken ct, string host, bool tunnel)
         {
             // 首包/空闲看门狗。
             //
             // 目的：链路被静默丢包时，连接会一直挂着不动，浏览器只能干等到超时。
-            // 但阈值必须分阶段——以前一律 15 秒就切，结果把正常的慢响应也误杀了，
-            // 表现为"网页加载到一半就断"。
+            // 阈值必须分阶段——以前一律 15 秒就切，结果把正常的慢响应也误杀了。
             //
-            //   首包阶段：20 秒内一个字都没收到 -> 判定死链路，断开重试
-            //   已通阶段：连续 120 秒无数据才断（浏览器 keep-alive 经常几十秒没流量）
+            //   首包阶段：10 秒内一个字都没收到 -> 判定死链路，断开 + 作废缓存（让下一次换 IP）
+            //   已通阶段：隧道（HTTPS 页面）60 秒无数据才断（BUG-38：30 秒会误杀正常空闲连接）；
+            //             普通 HTTP 保持 120 秒。已通后的空闲断开**不算失败、不清缓存**。
             long lastActivity = DateTime.UtcNow.Ticks;
             int gotData = 0;
+            int watchdogFired = 0;
+            int firstPacketTimeout = 0;
             Action touch = delegate
             {
                 Interlocked.Exchange(ref lastActivity, DateTime.UtcNow.Ticks);
@@ -390,11 +441,13 @@ namespace GhBooster
                         await Task.Delay(2000, ct).ConfigureAwait(false);
                         long idleSec = (DateTime.UtcNow.Ticks - Interlocked.Read(ref lastActivity)) / TimeSpan.TicksPerSecond;
                         bool hasData = Interlocked.CompareExchange(ref gotData, 0, 0) == 1;
-                        int limit = hasData ? 120 : 20;
+                        int limit = hasData ? (tunnel ? 60 : 120) : 10;
                         if (idleSec >= limit)
                         {
-                            Util.Log("连接静默 {0}s（{1}），主动断开让客户端重试",
-                                idleSec, hasData ? "已通但长时间无数据" : "首包始终没来");
+                            Interlocked.Exchange(ref watchdogFired, 1);
+                            if (!hasData) Interlocked.Exchange(ref firstPacketTimeout, 1);
+                            Util.Log("连接静默 {0}s（{1}），主动断开",
+                                idleSec, hasData ? "已通后正常空闲，不算失败" : "首包始终没来，换 IP 重试");
                             try { a.Close(); } catch { }
                             try { b.Close(); } catch { }
                             return;
@@ -406,6 +459,24 @@ namespace GhBooster
 
             await Task.WhenAny(t1, t2).ConfigureAwait(false);
             try { await Task.WhenAll(t1, t2).ConfigureAwait(false); } catch { }
+
+            // 结果回写：只有「首包没来」算失败并作废缓存；
+            // 已通之后的空闲断开视为正常结束（浏览器关页面/keep-alive 到期），不惩罚该 IP。
+            bool fired = Interlocked.CompareExchange(ref watchdogFired, 0, 0) != 0;
+            bool fpTimeout = Interlocked.CompareExchange(ref firstPacketTimeout, 0, 0) != 0;
+            bool ok = !(fired && fpTimeout);
+            string ip = _lastPickedIp;
+            ReportStat(ok, ip, ok ? null : "首包超时，已换 IP");
+            if (ip != null)
+            {
+                if (ok) IpHealthTracker.ReportSuccess(ip, -1, -1);
+                else
+                {
+                    IpHealthTracker.ReportFailure(ip, "首包超时");
+                    try { IpPicker.Invalidate(host); } catch { }   // 下次请求重新选路
+                }
+            }
+            return ok;
         }
 
         async Task CopyAsync(NetworkStream from, NetworkStream to, CancellationToken ct, Action touch)

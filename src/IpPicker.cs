@@ -54,11 +54,62 @@ namespace GhBooster
         static readonly Dictionary<string, CacheEntry> Cache = new Dictionary<string, CacheEntry>(StringComparer.OrdinalIgnoreCase);
         static readonly object Lock = new object();
 
+        // 冷启动预热：上次验证过的 IP 落盘，重启后 5 分钟内直接可用，不必再等全量测速
+        static readonly string CacheFile = System.IO.Path.Combine(Util.DataDir, "ip_cache.txt");
+        static IpPicker() { LoadCache(); }
+
+        static void LoadCache()
+        {
+            try
+            {
+                if (!System.IO.File.Exists(CacheFile)) return;
+                foreach (string line in System.IO.File.ReadAllLines(CacheFile, System.Text.Encoding.UTF8))
+                {
+                    string[] p = line.Split('\t');
+                    if (p.Length < 3) continue;
+                    DateTime exp;
+                    if (!DateTime.TryParse(p[2], out exp) || exp <= DateTime.Now) continue;
+                    if (string.IsNullOrEmpty(p[1])) continue;
+                    CacheEntry ce = new CacheEntry();
+                    ce.Verified = true;
+                    ce.BestIp = p[1].Split(',')[0];
+                    ce.GoodIps = new List<string>(p[1].Split(','));
+                    ce.Expire = exp;
+                    Cache[p[0]] = ce;
+                }
+                if (Cache.Count > 0) Util.Log("已加载 IP 缓存：" + Cache.Count + " 个域名（冷启动免测速）");
+            }
+            catch { }
+        }
+
+        static void SaveCache()
+        {
+            try
+            {
+                System.IO.Directory.CreateDirectory(Util.DataDir);
+                List<string> lines = new List<string>();
+                lock (Lock)
+                {
+                    foreach (KeyValuePair<string, CacheEntry> kv in Cache)
+                    {
+                        CacheEntry ce = kv.Value;
+                        if (!ce.Verified || ce.GoodIps == null || ce.GoodIps.Count == 0) continue;
+                        if (ce.Expire <= DateTime.Now) continue;
+                        lines.Add(kv.Key + "\t" + string.Join(",", ce.GoodIps.ToArray()) + "\t" + ce.Expire.ToString("o"));
+                    }
+                }
+                System.IO.File.WriteAllLines(CacheFile, lines.ToArray(), new System.Text.UTF8Encoding(false));
+            }
+            catch { }
+        }
+
         sealed class CacheEntry
         {
             public string BestIp;
             public List<string> Ips = new List<string>();
             public List<string> GoodIps = new List<string>();   // TLS 握手成功的，按快慢排序
+            /// <summary>true=经过 HTTPS 探测验证；false=回退得到的未验证候选（BUG-22）</summary>
+            public bool Verified;
             public DateTime Expire = DateTime.MinValue;
             public int FailCount;
         }
@@ -194,15 +245,23 @@ namespace GhBooster
             if (ips.Count > 0)
             {
                 List<Task<KeyValuePair<string, int>>> probes = new List<Task<KeyValuePair<string, int>>>();
-                // 【P1-19】上限放宽到 16：原来 12 个会把某些慢但可用的节点挤掉，
-                // 而且记忆库/系统 DNS 加进来的候选经常超过 12 个。
-                foreach (string ip in ips.Take(16))
+                // 首屏提速：只并行测前 8 个，拿到 2 个可用就返回，不等全部测完
+                foreach (string ip in ips.Take(8))
                     probes.Add(HttpProbeAsync(ip, host, 5000));
-                KeyValuePair<string, int>[] res = await Task.WhenAll(probes).ConfigureAwait(false);
 
                 List<KeyValuePair<string, int>> alive = new List<KeyValuePair<string, int>>();
-                foreach (KeyValuePair<string, int> kv in res)
-                    if (kv.Value >= 0) alive.Add(kv);
+                List<Task<KeyValuePair<string, int>>> pending = new List<Task<KeyValuePair<string, int>>>(probes);
+                while (pending.Count > 0 && alive.Count < 2)
+                {
+                    Task<KeyValuePair<string, int>> done = await Task.WhenAny(pending).ConfigureAwait(false);
+                    pending.Remove(done);
+                    KeyValuePair<string, int> kv = default(KeyValuePair<string, int>);
+                    bool got = false;
+                    try { kv = await done.ConfigureAwait(false); got = true; } catch { }
+                    if (got && kv.Value >= 0) alive.Add(kv);
+                }
+                foreach (Task<KeyValuePair<string, int>> rest in pending)
+                    rest.ContinueWith(delegate { }, TaskContinuationOptions.OnlyOnFaulted);
                 alive.Sort(delegate (KeyValuePair<string, int> a, KeyValuePair<string, int> b)
                 { return a.Value.CompareTo(b.Value); });
 
@@ -214,6 +273,7 @@ namespace GhBooster
 
             // hosts 优选**不能**接受未验证的候选（会导致把错的 IP 写进 hosts）；
             // 代理则可以"兜底试一下"，所以按调用方传的 allowFallback 决定。
+            bool verified = good.Count > 0;   // BUG-22：回退结果要标记为未验证
             if (allowFallback && good.Count == 0 && ips.Count > 0)
             {
                 good.AddRange(ips);
@@ -231,9 +291,12 @@ namespace GhBooster
                     BestIp = best,
                     Ips = ips,
                     GoodIps = good,
-                    Expire = DateTime.Now.AddMinutes(best != null ? 10 : 1)
+                    Verified = verified,
+                    // 成功缓存 5 分钟（原来 10 分钟，坏 IP 会在前排停留太久）
+                    Expire = DateTime.Now.AddMinutes(best != null ? 5 : 1)
                 };
             }
+            SaveCache();
             return good.Count > 0 ? good[0] : null;
         }
 
@@ -271,13 +334,15 @@ namespace GhBooster
             CacheEntry ce;
             lock (Lock)
             {
-                if (Cache.TryGetValue(host, out ce) && ce.Expire > DateTime.Now && ce.GoodIps != null && ce.GoodIps.Count > 0)
+                if (Cache.TryGetValue(host, out ce) && ce.Expire > DateTime.Now && ce.GoodIps != null && ce.GoodIps.Count > 0
+                    && (ce.Verified || allowFallback))
                     return new List<string>(ce.GoodIps);
             }
             await PickAsync(host, port, ct, allowFallback).ConfigureAwait(false);
             lock (Lock)
             {
-                if (Cache.TryGetValue(host, out ce) && ce.GoodIps != null && ce.GoodIps.Count > 0)
+                if (Cache.TryGetValue(host, out ce) && ce.GoodIps != null && ce.GoodIps.Count > 0
+                    && (ce.Verified || allowFallback))
                     return new List<string>(ce.GoodIps);
             }
             return new List<string>();
@@ -301,7 +366,7 @@ namespace GhBooster
                     }))
                 {
                     Task auth = ssl.AuthenticateAsClientAsync(host, null,
-                        System.Security.Authentication.SslProtocols.Tls12, false);
+                        (System.Security.Authentication.SslProtocols)(3072 | 12288), false);
                     Task adone = await Task.WhenAny(auth, Task.Delay(timeoutMs)).ConfigureAwait(false);
                     if (adone != auth) return new KeyValuePair<string, int>(ip, -1);
                     try { await auth.ConfigureAwait(false); } catch { return new KeyValuePair<string, int>(ip, -1); }
@@ -354,6 +419,7 @@ namespace GhBooster
         public static void ClearAll()
         {
             lock (Lock) { Cache.Clear(); }
+            SaveCache();
             Util.Log("已清空 IP 优选缓存（下次连接重新选路）");
         }
 
@@ -361,6 +427,7 @@ namespace GhBooster
         public static void Invalidate(string host)
         {
             lock (Lock) { Cache.Remove(host); }
+            SaveCache();
         }
     }
 }

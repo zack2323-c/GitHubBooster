@@ -121,6 +121,7 @@ namespace GhBooster
 
     public sealed class DownloadEngine
     {
+
         public Action<DownloadJob> OnUpdate;
 
         // ---------- 对外入口 ----------

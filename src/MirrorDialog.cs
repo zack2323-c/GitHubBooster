@@ -22,13 +22,13 @@ namespace GhBooster
             _editing = editing;
             FormBorderStyle = FormBorderStyle.None;
             StartPosition = FormStartPosition.CenterParent;
-            Size = new Size(460, 300);
             BackColor = Theme.Bg;
             ShowInTaskbar = false;
             DoubleBuffered = true;
+            ClientSize = Theme.S(540, 440);
 
             Panel cap = new Panel();
-            cap.Height = 44;
+            cap.Height = Theme.S(48);
             cap.Dock = DockStyle.Top;
             cap.BackColor = Theme.Sidebar;
             cap.MouseDown += delegate (object s, MouseEventArgs e)
@@ -38,7 +38,7 @@ namespace GhBooster
             cap.Paint += delegate (object s, PaintEventArgs e)
             {
                 TextRenderer.DrawText(e.Graphics, editing == null ? "添加自定义镜像" : "编辑镜像",
-                    Theme.F(10.5f, FontStyle.Bold), new Rectangle(18, 0, 300, 44), Theme.Text,
+                    Theme.F(11f, FontStyle.Bold), new Rectangle(Theme.S(24), 0, Width - Theme.S(90), cap.Height), Theme.Text,
                     TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
             };
             Controls.Add(cap);
@@ -49,32 +49,32 @@ namespace GhBooster
             close.Click += delegate { DialogResult = DialogResult.Cancel; Close(); };
             cap.Controls.Add(close);
 
-            _name = Field("名称", 70);
-            _prefix = Field("地址前缀", 130);
-            _note = Field("说明（可空）", 190);
+            _name = Field("名称", 72);
+            _prefix = Field("地址前缀", 160);
+            _note = Field("说明（可空）", 248);
 
             _err = new Label();
             _err.ForeColor = Theme.Red;
-            _err.Font = Theme.F(8.5f);
+            _err.Font = Theme.F(9.5f);
             _err.AutoSize = false;
-            _err.Location = new Point(28, 236);
-            _err.Size = new Size(400, 16);
+            _err.Location = new Point(Theme.S(32), Theme.S(336));
+            _err.Size = Theme.S(476, 22);
             Controls.Add(_err);
 
             FlatButton cancel = new FlatButton();
             cancel.Text = "取消";
-            cancel.Width = 84;
-            cancel.Height = 32;
-            cancel.Location = new Point(250, 258);
+            cancel.Width = Theme.S(100);
+            cancel.Height = Theme.S(40);
+            cancel.Location = new Point(Theme.S(288), Theme.S(372));
             cancel.Click += delegate { DialogResult = DialogResult.Cancel; Close(); };
             Controls.Add(cancel);
 
             FlatButton ok = new FlatButton();
             ok.Text = editing == null ? "添加" : "保存";
             ok.Primary = true;
-            ok.Width = 84;
-            ok.Height = 32;
-            ok.Location = new Point(344, 258);
+            ok.Width = Theme.S(100);
+            ok.Height = Theme.S(40);
+            ok.Location = new Point(Theme.S(400), Theme.S(372));
             ok.Click += delegate { Confirm(); };
             Controls.Add(ok);
 
@@ -102,16 +102,18 @@ namespace GhBooster
             Label l = new Label();
             l.Text = label;
             l.ForeColor = Theme.TextDim;
-            l.Font = Theme.F(8.5f);
-            l.AutoSize = true;
-            l.Location = new Point(28, top);
+            l.Font = Theme.F(9.5f);
+            l.AutoSize = false;
+            l.TextAlign = ContentAlignment.MiddleLeft;
+            l.Location = new Point(Theme.S(32), Theme.S(top));
+            l.Size = Theme.S(200, 24);
             Controls.Add(l);
 
             FlatTextBox t = new FlatTextBox();
-            t.Location = new Point(28, top + 18);
-            t.Width = 400;
-            t.Height = 34;
-            t.Font = Theme.F(9.5f);
+            t.Location = new Point(Theme.S(32), Theme.S(top + 26));
+            t.Width = Theme.S(476);
+            t.Height = Theme.S(46);
+            t.Font = Theme.F(10f);
             Controls.Add(t);
             return t;
         }
@@ -124,7 +126,6 @@ namespace GhBooster
 
             if (name.Length == 0)
             {
-                // 名字留空就用域名当名字
                 try { name = new Uri(prefix).Host; } catch { name = "mirror"; }
             }
             if (!prefix.StartsWith("http://", StringComparison.OrdinalIgnoreCase) &&

@@ -52,10 +52,10 @@ namespace GhBooster
     public static class IpHealthTracker
     {
         /// <summary>连续失败多少次拉黑</summary>
-        public const int BanAfterFails = 3;
+        public const int BanAfterFails = 2;
 
         /// <summary>拉黑时长</summary>
-        public static readonly TimeSpan BanDuration = TimeSpan.FromMinutes(10);
+        public static readonly TimeSpan BanDuration = TimeSpan.FromMinutes(2);
 
         /// <summary>分数相对历史最好值跌幅超过这个比例算退化</summary>
         public const double DegradeRatio = 0.6;
@@ -267,7 +267,16 @@ namespace GhBooster
         }
         public static void Clear()
         {
-            try { lock (Lock) { Map.Clear(); } } catch { }
+            try
+            {
+                lock (Lock)
+                {
+                    Map.Clear();
+                    // BUG-34：只清 Map 不够，TopByHost 里的历史高分仍会被 Recall 召回
+                    TopByHost.Clear();
+                }
+            }
+            catch { }
         }
     }
 }

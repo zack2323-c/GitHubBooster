@@ -287,7 +287,7 @@ namespace GhBooster
                 // ---- 2. TLS 握手（证书必须完全有效，逻辑见 IpProbe.CreateVerifiedSsl）----
                 using (SslStream ssl = IpProbe.CreateVerifiedSsl(client.GetStream()))
                 {
-                    Task auth = ssl.AuthenticateAsClientAsync(host, null, SslProtocols.Tls12, false);
+                    Task auth = ssl.AuthenticateAsClientAsync(host, null, SslProtocols.Tls12 | (SslProtocols)12288, false);
                     Task adone = await Task.WhenAny(auth, Task.Delay(timeoutMs, ct)).ConfigureAwait(false);
                     if (adone != auth) { r.Error = "TLS 握手超时"; return r; }
                     try { await auth.ConfigureAwait(false); }

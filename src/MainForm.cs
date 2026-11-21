@@ -7,6 +7,7 @@ using System.Windows.Forms;
 
 namespace GhBooster
 {
+    /// <summary>页面基类：统一的标题 / 副标题 / 右上角线路标识</summary>
     public class PageBase : Panel
     {
         public string Title = "";
@@ -22,39 +23,91 @@ namespace GhBooster
             Dock = DockStyle.Fill;
         }
 
+        /// <summary>内容区起始 Y（设计像素），所有页面卡片都从这里往下排</summary>
+        public static int ContentTop { get { return 114; } }
+
         protected override void OnPaint(PaintEventArgs e)
         {
             e.Graphics.Clear(Theme.Bg);
             if (!string.IsNullOrEmpty(Title))
             {
-                int x = 32;
+                int left = Theme.S(36);
+                int x = left;
                 if (TitleIcon != null)
                 {
-                    e.Graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-                    e.Graphics.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
-                    e.Graphics.DrawImage(TitleIcon, new Rectangle(32, 20, 32, 32));
-                    x = 74;
+                    e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                    e.Graphics.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                    e.Graphics.DrawImage(TitleIcon, new Rectangle(left, Theme.S(24), Theme.S(36), Theme.S(36)));
+                    x = left + Theme.S(50);
                 }
-                TextRenderer.DrawText(e.Graphics, Title, Theme.F(17f, FontStyle.Bold),
-                    new Rectangle(x, 16, Width - x - 32, 42), Theme.Text,
-                    TextFormatFlags.NoPrefix | TextFormatFlags.Left | TextFormatFlags.VerticalCenter);
-                TextRenderer.DrawText(e.Graphics, Subtitle, Theme.F(9.5f),
-                    new Rectangle(32, 66, Width - 64, 22), Theme.TextDim,
-                    TextFormatFlags.NoPrefix | TextFormatFlags.Left | TextFormatFlags.VerticalCenter);
+                TextRenderer.DrawText(e.Graphics, Title, Theme.F(21f, FontStyle.Bold),
+                    new Rectangle(x, Theme.S(20), Width - x - Theme.S(220), Theme.S(42)), Theme.Text,
+                    TextFormatFlags.NoPrefix | TextFormatFlags.Left | TextFormatFlags.VerticalCenter |
+                    TextFormatFlags.EndEllipsis);
+                TextRenderer.DrawText(e.Graphics, Subtitle, Theme.F(11.5f),
+                    new Rectangle(left, Theme.S(64), Width - left - Theme.S(60), Theme.S(26)), Theme.TextDim,
+                    TextFormatFlags.NoPrefix | TextFormatFlags.Left | TextFormatFlags.VerticalCenter |
+                    TextFormatFlags.EndEllipsis);
 
                 // 右上角：当前下载线路策略
                 if (!string.IsNullOrEmpty(LineBadge))
                 {
-                    int bw = TextRenderer.MeasureText(LineBadge, Theme.F(9f)).Width + 20;
-                    Rectangle br = new Rectangle(Width - bw - 32, 22, bw, 24);
-                    Theme.FillRound(e.Graphics, br, 12, ColorTranslator.FromHtml("#161B22"));
-                    Theme.DrawRound(e.Graphics, br, 12, Theme.Border, 1);
-                    TextRenderer.DrawText(e.Graphics, LineBadge, Theme.F(9f), br,
+                    Font bf = Theme.F(9.5f);
+                    int bw = TextRenderer.MeasureText(LineBadge, bf).Width + Theme.S(28);
+                    int bh = Theme.S(30);
+                    Rectangle br = new Rectangle(Width - bw - Theme.S(36), Theme.S(34), bw, bh);
+                    Theme.FillRound(e.Graphics, br, bh / 2, ColorTranslator.FromHtml("#161B22"));
+                    Theme.DrawRound(e.Graphics, br, bh / 2, Theme.Border, 1);
+                    TextRenderer.DrawText(e.Graphics, LineBadge, bf, br,
                         Theme.Accent, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter |
                                       TextFormatFlags.NoPrefix);
                 }
             }
             base.OnPaint(e);
+        }
+    }
+
+    /// <summary>轻量提示条（3 秒后自动消失）</summary>
+    public sealed class ToastBox : Control
+    {
+        string _msg = "";
+        public ToastBox()
+        {
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer |
+                     ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+            Visible = false;
+        }
+
+        public void ShowText(string msg, int maxWidth)
+        {
+            string m = msg ?? "";
+            Font f = Theme.F(10f);
+            int padX = Theme.S(22);
+            int w = TextRenderer.MeasureText(m, f).Width + padX * 2;
+            int max = Math.Max(Theme.S(200), maxWidth - Theme.S(120));
+            if (w > max) w = max;
+            Width = w;
+            Height = Theme.S(44);
+            _msg = m;
+            Visible = true;
+            BringToFront();
+            Invalidate();
+        }
+
+        public void HideBox() { Visible = false; }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            g.Clear(Parent != null ? Parent.BackColor : Theme.Bg);
+            Rectangle r = new Rectangle(0, 0, Width - 1, Height - 1);
+            Theme.FillRound(g, r, Theme.S(10), ColorTranslator.FromHtml("#1F2630"));
+            Theme.DrawRound(g, r, Theme.S(10), Theme.Accent, 1);
+            using (SolidBrush b = new SolidBrush(Theme.Accent))
+                g.FillEllipse(b, Theme.S(12), (Height - Theme.S(7)) / 2, Theme.S(7), Theme.S(7));
+            TextRenderer.DrawText(g, _msg, Theme.F(10f),
+                new Rectangle(Theme.S(26), 0, Width - Theme.S(38), Height), Theme.Text,
+                TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
         }
     }
 
@@ -78,8 +131,13 @@ namespace GhBooster
         public ProxyServer Proxy;
         public System.Windows.Forms.Timer StatusTimer;
         public event Action<string> OnToast;
-        /// <summary>测速完成、还没写入 hosts 时通知 UI 先展示结果（用户要求："先测IP再写入"）</summary>
-        public Action<Dictionary<string, string>> OnProbeFinished;
+        public Action<System.Collections.Generic.List<HostsManager.Entry>> OnProbeFinished;
+        public Action<System.Collections.Generic.List<HostsManager.Entry>> OnProbeMeasured;
+        public Action<string, string> OnProbeProgress;
+        public Action<System.Collections.Generic.List<HostsManager.Entry>> OnHostsSilentUpdate;
+
+        ToastBox _toast;
+        System.Windows.Forms.Timer _toastTimer;
 
         public MainForm()
         {
@@ -88,26 +146,26 @@ namespace GhBooster
             CurrentSettings = Settings;
             FormBorderStyle = FormBorderStyle.None;
             StartPosition = FormStartPosition.CenterScreen;
-            MinimumSize = new Size(900, 600);
-            AutoScaleMode = AutoScaleMode.Dpi;
-            AutoScaleDimensions = new SizeF(96F, 96F);
-            Size = new Size(1120, 720);
+            // 自绘界面：不使用 WinForms 的自动缩放，全部由 Theme.S() 控制
+            AutoScaleMode = AutoScaleMode.None;
+            MinimumSize = Theme.S(1000, 700);
+            Size = Theme.S(1000, 700);
             BackColor = Theme.Bg;
             DoubleBuffered = true;
             Text = "GitHub 加速器";
             try { Icon = IconFactory.AppIcon(); } catch { }
             KeyPreview = true;
 
-            // 侧栏
+            // ---- 侧栏 ----
             Panel side = new Panel();
             side.BackColor = Theme.Sidebar;
             side.Dock = DockStyle.Left;
-            side.Width = 200;
+            side.Width = Theme.S(250);
             _side = side;
             Controls.Add(side);
 
             Panel logo = new Panel();
-            logo.Height = 74;
+            logo.Height = Theme.S(96);
             logo.Dock = DockStyle.Top;
             logo.BackColor = Theme.Sidebar;
             logo.Paint += delegate (object s, PaintEventArgs e)
@@ -116,27 +174,28 @@ namespace GhBooster
                 g.SmoothingMode = SmoothingMode.AntiAlias;
                 g.InterpolationMode = InterpolationMode.HighQualityBicubic;
                 Image img = IconFactory.Logo();
-                if (img != null) g.DrawImage(img, new Rectangle(18, 18, 38, 38));
-                else Theme.FillRound(g, new Rectangle(18, 18, 38, 38), 10, Theme.Accent);
-                TextRenderer.DrawText(g, "GitHub 加速器", Theme.F(9f, FontStyle.Bold),
-                    new Rectangle(58, 22, 140, 20), Theme.Text,
-                    TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
-                TextRenderer.DrawText(g, "下载 · 克隆 · 加速", Theme.F(7.2f),
-                    new Rectangle(58, 42, 140, 16), Theme.TextFaint,
-                    TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
+                Rectangle box = new Rectangle(Theme.S(20), Theme.S(26), Theme.S(40), Theme.S(40));
+                if (img != null) g.DrawImage(img, box);
+                else Theme.FillRound(g, box, Theme.S(10), Theme.Accent);
+                TextRenderer.DrawText(g, "GitHub 加速器", Theme.F(11f, FontStyle.Bold),
+                    new Rectangle(Theme.S(70), Theme.S(26), Theme.S(172), Theme.S(24)), Theme.Text,
+                    TextFormatFlags.NoPrefix | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+                TextRenderer.DrawText(g, "下载 · 克隆 · 网页加速", Theme.F(8f),
+                    new Rectangle(Theme.S(70), Theme.S(52), Theme.S(172), Theme.S(20)), Theme.TextFaint,
+                    TextFormatFlags.NoPrefix | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
             };
-            // 注意：Dock=Top 的控件是"后加的在上"，logo 要最后加才会待在最顶上
 
             Panel bottom = new Panel();
             bottom.Dock = DockStyle.Bottom;
-            bottom.Height = 96;
+            bottom.Height = Theme.S(124);
             bottom.BackColor = Theme.Sidebar;
             bottom.Paint += delegate (object s, PaintEventArgs e)
             {
                 Graphics g = e.Graphics;
                 using (Pen p = new Pen(ColorTranslator.FromHtml("#161B22")))
-                    g.DrawLine(p, 16, 0, bottom.Width - 16, 0);
-                TextRenderer.DrawText(g, _statusText, Theme.F(8.5f), new Rectangle(20, 16, 170, 60),
+                    g.DrawLine(p, Theme.S(20), 0, bottom.Width - Theme.S(20), 0);
+                TextRenderer.DrawText(g, _statusText, Theme.F(8.5f),
+                    new Rectangle(Theme.S(22), Theme.S(16), bottom.Width - Theme.S(40), Theme.S(96)),
                     Theme.TextFaint, TextFormatFlags.NoPrefix | TextFormatFlags.WordBreak);
             };
             side.Controls.Add(bottom);
@@ -158,36 +217,43 @@ namespace GhBooster
             _navClone.Click += delegate { ShowPage(1); };
             _navAccel.Click += delegate { ShowPage(2); };
             _navSettings.Click += delegate { ShowPage(3); };
-            _navIp.Click += delegate { ShowPage(4); };      // 4 = IP 优选
-            _navAbout.Click += delegate { ShowPage(5); };   // 5 = 关于
+            _navIp.Click += delegate { ShowPage(4); };
+            _navAbout.Click += delegate { ShowPage(5); };
+
+            Panel navGap = new Panel();
+            navGap.Dock = DockStyle.Top;
+            navGap.Height = Theme.S(10);
+            navGap.BackColor = Theme.Sidebar;
+            side.Controls.Add(navGap);
 
             side.Controls.Add(logo);   // 最后加 → 排在最上面
 
-            // 标题栏
+            // ---- 标题栏 ----
             Panel cap = new Panel();
-            cap.Height = 44;
+            cap.Height = Theme.S(48);
             cap.Dock = DockStyle.Top;
             cap.BackColor = Theme.Bg;
             Controls.Add(cap);
 
+            MaximizeBox = false;
             CaptionButton btnClose = new CaptionButton(); btnClose.ButtonKind = CaptionButton.Kind.Close;
-            CaptionButton btnMax = new CaptionButton(); btnMax.ButtonKind = CaptionButton.Kind.Maximize;
             CaptionButton btnMin = new CaptionButton(); btnMin.ButtonKind = CaptionButton.Kind.Minimize;
-            btnMin.Dock = DockStyle.Right; btnMax.Dock = DockStyle.Right; btnClose.Dock = DockStyle.Right;
+            btnMin.Dock = DockStyle.Right; btnClose.Dock = DockStyle.Right;
             btnClose.Click += delegate { Close(); };
-            btnMax.Click += delegate { WindowState = WindowState == FormWindowState.Maximized ? FormWindowState.Normal : FormWindowState.Maximized; };
             btnMin.Click += delegate { WindowState = FormWindowState.Minimized; };
-            cap.Controls.Add(btnMin); cap.Controls.Add(btnMax); cap.Controls.Add(btnClose);
+            cap.Controls.Add(btnMin); cap.Controls.Add(btnClose);
 
             cap.MouseDown += DragWindow;
-            cap.MouseDoubleClick += delegate { WindowState = WindowState == FormWindowState.Maximized ? FormWindowState.Normal : FormWindowState.Maximized; };
             cap.Paint += delegate (object s, PaintEventArgs e)
             {
-                TextRenderer.DrawText(e.Graphics, "GitHub 加速器 · 下载 / 克隆 / 网页加速", Theme.F(9f),
-                    new Rectangle(16, 0, 600, 44), Theme.TextFaint, TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+                TextRenderer.DrawText(e.Graphics, "GitHub 加速器", Theme.F(9.5f),
+                    new Rectangle(Theme.S(22), 0, Theme.S(600), cap.Height), Theme.TextFaint,
+                    TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+                using (Pen p = new Pen(ColorTranslator.FromHtml("#161B22")))
+                    e.Graphics.DrawLine(p, Theme.S(220), cap.Height - 1, cap.Width, cap.Height - 1);
             };
 
-            // 内容
+            // ---- 内容 ----
             _content = new Panel();
             _content.Dock = DockStyle.Fill;
             _content.BackColor = Theme.Bg;
@@ -209,6 +275,17 @@ namespace GhBooster
 
             ShowPage(0);
 
+            // ---- 轻提示条 ----
+            _toast = new ToastBox();
+            _toast.Location = new Point(0, 0);
+            Controls.Add(_toast);
+            _toast.BringToFront();
+            _toastTimer = new System.Windows.Forms.Timer();
+            _toastTimer.Interval = 3200;
+            _toastTimer.Tick += delegate { _toastTimer.Stop(); if (_toast != null) _toast.HideBox(); };
+            OnToast += delegate (string msg) { ShowToast(msg); };
+            Resize += delegate { PositionToast(); };
+
             StatusTimer = new System.Windows.Forms.Timer();
             StatusTimer.Interval = 800;
             StatusTimer.Tick += delegate { RefreshStatus(); };
@@ -220,17 +297,94 @@ namespace GhBooster
             };
 
             InitTray();
-            SettingsStore.Save(Settings);   // 只落盘，不在启动时碰注册表
+            SettingsStore.Save(Settings);
             ApplyAutoStart(Settings.AutoStart);
             CleanupLeftoverProxy();
             CleanupOrphanHosts();
             RunEnvCheckInBackground();
             RestoreSwitchesInBackground();
-            // 注：退出时会把 hosts 清掉，所以启动时 AutoHosts 恒为 false，
-            // 这里保留判断只是为了兼容"老版本遗留的 true 值"，正常不会触发。
-            if (Settings.AutoHosts) SetAutoHosts(true);
-            StartProxyWatchdog();                          // 代理意外停止时自动还原系统代理
-            StartHostsHealthCheck();                       // 每分钟检查 hosts 里的 IP 还通不通
+
+            // 非管理员启动：写不了 hosts，自动改用系统代理并提示
+            if (Settings.WebExitMode == 0 && !Util.IsAdmin())
+            {
+                Settings.WebExitMode = 1;
+                SettingsStore.Save(Settings);
+                Util.Log("启动：非管理员，hosts 不可写，已自动切换为系统代理");
+                Toast("当前不是管理员启动，无法写入 hosts：已自动切换为「系统代理」（需要 IP 直连请以管理员身份运行）");
+            }
+
+            {
+                bool webIp = Settings.WebLineMode == 1;
+                bool webDirect = Settings.WebExitMode == 0;
+
+                if (!webIp)
+                {
+                    Util.Log("启动：网页加速为镜像模式，不接管网页流量");
+                    if (Settings.AutoHosts) { Settings.AutoHosts = false; SettingsStore.Save(Settings); }
+                }
+                else if (webDirect)
+                {
+                    if (Settings.ProxyEnabled)
+                        Util.Log("启动：网络出口为 IP 直连，跳过代理恢复");
+                    if (Settings.AutoHosts) SetAutoHosts(true);
+                }
+                else
+                {
+                    Util.Log("启动：网络出口为系统代理，hosts 优选不启动");
+                    if (Settings.AutoHosts) { Settings.AutoHosts = false; SettingsStore.Save(Settings); }
+                }
+            }
+            // 启动预热：后台把常用域名的 IP 缓存填好（缓存有效时秒回），
+            // 首次网页请求不必再等完整测速
+            System.Threading.Tasks.Task.Run(delegate
+            {
+                try
+                {
+                    string[] warmHosts = new string[] { "github.com", "api.github.com", "raw.githubusercontent.com" };
+                    foreach (string wh in warmHosts)
+                    {
+                        try { IpPicker.PickAsync(wh, 443, System.Threading.CancellationToken.None, true).GetAwaiter().GetResult(); } catch { }
+                    }
+                    Util.Log("启动预热完成：常用域名 IP 缓存已就绪");
+                }
+                catch { }
+            });
+            StartProxyWatchdog();
+            StartHostsHealthCheck();
+
+            if (!Settings.FirstRunProbeDone)
+            {
+                Settings.FirstRunProbeDone = true;
+                SettingsStore.Save(Settings);
+                System.Threading.Tasks.Task.Run(delegate
+                {
+                    try
+                    {
+                        System.Threading.Thread.Sleep(2500);
+                        BeginInvoke(new Action(delegate
+                        {
+                            try { if (_pAccel != null) _pAccel.ProbeAllMirrors(); } catch { }
+                        }));
+                    }
+                    catch { }
+                });
+            }
+        }
+
+        void ShowToast(string msg)
+        {
+            if (_toast == null) return;
+            PositionToast();
+            _toast.ShowText(msg, _content != null ? _content.Width : Width);
+            _toastTimer.Stop();
+            _toastTimer.Start();
+        }
+
+        void PositionToast()
+        {
+            if (_toast == null) return;
+            int w = _toast.Width > 0 ? _toast.Width : Theme.S(360);
+            _toast.Location = new Point((Width - w) / 2, Height - Theme.S(84));
         }
 
         // ---------------------------------------------------------------- 代理健康看门狗
@@ -240,9 +394,6 @@ namespace GhBooster
         /// <summary>
         /// 每 5 秒检查一次：配置上"代理应该开着"，但 Proxy 实际已经停了
         /// （崩溃、端口被抢、内部异常），就把系统代理 / WinHTTP 一起还原。
-        ///
-        /// 这是"有网却无法上网"的根治手段：只要软件还活着，就绝不会把
-        /// 系统代理留在一个没人监听的端口上。
         /// </summary>
         void StartProxyWatchdog()
         {
@@ -252,6 +403,9 @@ namespace GhBooster
             {
                 try
                 {
+                    // 退出清理期间不要插手：Proxy.Stop() 之后看门狗会误判"代理意外停止"，
+                    // 把已经还原过的系统代理再清一遍，还会弹一条误导性的提示。
+                    if (ReallyExitFlag || _exitCleanupDone) return;
                     bool shouldRun = Settings.ProxyEnabled;
                     bool isRunning = Proxy != null && Proxy.Running;
                     if (!shouldRun || isRunning) return;
@@ -276,6 +430,59 @@ namespace GhBooster
         System.Threading.CancellationTokenSource _hostsCts;
 
         /// <summary>
+        /// 只取消 hosts 在飞任务、关掉定时器、把设置置为关，**不碰 hosts 文件**。
+        /// 给"还原 hosts"这类自己会做提权写入的入口用：先取消在飞任务，
+        /// 防止它把托管块又写回去；再由调用方做那一次提权写入，
+        /// 避免 Remove + RestoreDefault 连弹两次 UAC。
+        /// </summary>
+        public void CancelHostsPipeline()
+        {
+            try { if (_hostsCts != null) { _hostsCts.Cancel(); _hostsCts.Dispose(); } } catch { }
+            _hostsCts = null;
+            if (_hostsTimer != null) { _hostsTimer.Dispose(); _hostsTimer = null; }
+            Settings.AutoHosts = false;
+            SettingsStore.Save(Settings);
+            Util.Log("hosts 优选：已取消在飞任务（不修改 hosts）");
+        }
+
+        /// <summary>
+        /// 用户确认"关闭网页加速、改用 hosts 优选"后调用：
+        /// 在后台停代理（还原系统代理 / 清环境变量，这些都会阻塞），
+        /// 停完再回到 UI 线程执行 then。
+        /// </summary>
+        public void BeginSwitchToHosts(Action then)
+        {
+            Toast("正在关闭网页加速…");
+            System.Threading.Tasks.Task.Run(delegate
+            {
+                try
+                {
+                    if (Proxy != null && Proxy.Running)
+                    {
+                        Util.Log("切换到 hosts 优选：关闭本地代理");
+                        if (_pAccel != null) _pAccel.StopProxyOnly();
+                        else
+                        {
+                            Proxy.Stop();
+                            SetSystemProxy(false);
+                            Settings.ProxyEnabled = false;
+                            SettingsStore.Save(Settings);
+                        }
+                    }
+                }
+                catch (Exception ex) { Util.Log("关闭代理失败: " + ex.Message); }
+
+                try
+                {
+                    if (IsHandleCreated)
+                        BeginInvoke(new Action(delegate { try { if (then != null) then(); } catch { } }));
+                    else if (then != null) then();
+                }
+                catch { }
+            });
+        }
+
+        /// <summary>
         /// 打开/关闭 hosts 自动优选。
         /// onDone 在**真正完成**后回调（写入或删除都算），UI 应该在这个回调里刷新，
         /// 而不是调用完立刻刷新——后者读到的是旧的 hosts 内容，会把开关又拨回去。
@@ -292,6 +499,29 @@ namespace GhBooster
                 try { if (_hostsCts != null) { _hostsCts.Cancel(); _hostsCts.Dispose(); } } catch { }
                 _hostsCts = null;
                 if (_hostsTimer != null) { _hostsTimer.Dispose(); _hostsTimer = null; }
+
+                // onDone 由后台线程的 finally 调用，必须切回 UI 线程再执行，
+                // 否则里面的 RefreshAll/BuildRows 全是跨线程操作控件。
+                Action done = delegate
+                {
+                    if (onDone == null) return;
+                    try
+                    {
+                        if (IsHandleCreated && InvokeRequired) BeginInvoke(onDone);
+                        else onDone();
+                    }
+                    catch { try { onDone(); } catch { } }
+                };
+
+                // 两者互斥：只有真正处在「系统代理」接管（WebExitMode=1）时才拒绝写 hosts。
+                // 「IP 直连」时允许代理进程继续运行（系统代理已关，hosts 生效）。
+                if (on && Proxy != null && Proxy.Running && Settings.WebExitMode == 1)
+                {
+                    Util.Log("hosts 优选：当前是系统代理模式，本次不写 hosts");
+                    Toast("当前是「系统代理」模式，hosts 不写入");
+                    done();
+                    return;
+                }
 
                 if (!on)
                 {
@@ -310,7 +540,7 @@ namespace GhBooster
                     {
                         // 本来就没有：不用提权，直接完成
                         Toast("已移除 hosts 优选条目");
-                        if (onDone != null) onDone();
+                        done();
                         return;
                     }
 
@@ -325,7 +555,7 @@ namespace GhBooster
                         catch (Exception ex) { Util.Log("移除 hosts 异常: " + ex.Message); }
                         finally
                         {
-                            if (onDone != null) { try { onDone(); } catch { } }
+                            if (onDone != null) { try { done(); } catch { } }
                         }
                     });
                     return;
@@ -344,17 +574,22 @@ namespace GhBooster
                     try
                     {
                         if (token.IsCancellationRequested) return;
+
+                        // hosts 优选与本地代理**可以同时开**：两者不冲突。
+                        //   - 走系统代理的程序（浏览器等）：代理自己 DoH 解析，不读 hosts；
+                        //   - 不走代理的程序：仍然读 hosts。
+                        // 所以这里不再停代理，只记一条日志。
+                        if (Proxy != null && Proxy.Running)
+                            Util.Log("启用 hosts 优选：代理正在运行（走代理的程序不读 hosts，其它程序会读）");
+
                         ApplyHostsNow(true, token, forceReProbe);
 
                         // 写完之后再检查一次：这期间用户可能已经关掉了
                         if (token.IsCancellationRequested || !Settings.AutoHosts) return;
 
-                        // 每 30 分钟刷新一次（IP 会变）
-                        _hostsTimer = new System.Threading.Timer(delegate
-                        {
-                            if (!Settings.AutoHosts) return;     // 已被关闭，不再写
-                            ApplyHostsNow(false, token);
-                        }, null, TimeSpan.FromMinutes(REFRESH_MINUTES), TimeSpan.FromMinutes(REFRESH_MINUTES));
+                        // 定期更换 IP：计时从**这次写入结束**开始算（见 RestartHostsTimer），
+                        // 不是固定周期——写入本身耗时、失败还要重试，固定周期会让间隔忽长忽短。
+                        RestartHostsTimer();
                     }
                     finally
                     {
@@ -368,7 +603,66 @@ namespace GhBooster
 
         /// <summary>测速并写 hosts。interactive=true 时失败会提示，false 只记日志。</summary>
         /// <summary>hosts 重测间隔（分钟）。IP 失效很快，30 分钟太久</summary>
-        const int REFRESH_MINUTES = 5;
+        internal const int REFRESH_MINUTES = 5;
+
+        /// <summary>
+        /// 重置「定期更换 IP」的计时：从**本次写入结束**开始算 5 分钟。
+        /// 写入成功 → 5 分钟后换一批；写入失败/跳过 → 5 分钟后重试（避免密集弹 UAC）。
+        /// </summary>
+        void RestartHostsTimer()
+        {
+            try
+            {
+                if (!Settings.AutoHosts) return;
+                // 规格：定时更换收归「高级设置」，关掉后只手动刷新
+                if (!Settings.AutoRefreshHosts)
+                {
+                    Util.Log("hosts 定时更换已关闭（高级设置），仅手动刷新");
+                    return;
+                }
+                TimeSpan due = TimeSpan.FromMinutes(REFRESH_MINUTES);
+                if (_hostsTimer == null)
+                    _hostsTimer = new System.Threading.Timer(HostsTimerTick, null, due,
+                        System.Threading.Timeout.InfiniteTimeSpan);
+                else
+                    _hostsTimer.Change(due, System.Threading.Timeout.InfiniteTimeSpan);
+            }
+            catch (Exception ex) { Util.Log("重置 hosts 定时器失败: " + ex.Message); }
+        }
+
+        /// <summary>高级设置里切换「定时更换 IP」后立即生效。</summary>
+        public void OnAutoRefreshHostsChanged()
+        {
+            try
+            {
+                if (!Settings.AutoRefreshHosts)
+                {
+                    if (_hostsTimer != null) { _hostsTimer.Dispose(); _hostsTimer = null; }
+                    Util.Log("已关闭 hosts 定时更换（只手动刷新）");
+                }
+                else
+                {
+                    RestartHostsTimer();
+                    Util.Log("已开启 hosts 定时更换");
+                }
+            }
+            catch (Exception ex) { Util.Log("切换定时更换失败: " + ex.Message); }
+        }
+
+        /// <summary>定期更换 IP 的定时回调：强制全量重测，再写 hosts。</summary>
+        void HostsTimerTick(object state)
+        {
+            try
+            {
+                if (!Settings.AutoHosts) return;
+                // 先停表：等这一轮写入结束（成功/失败）再重新开始计时
+                try { if (_hostsTimer != null) _hostsTimer.Change(System.Threading.Timeout.Infinite, System.Threading.Timeout.Infinite); } catch { }
+                Util.Log("hosts 定期更换：开始新一轮优选（间隔 " + REFRESH_MINUTES + " 分钟）");
+                // notifyUi=true：这一轮结束后原地替换列表内容（5 分钟才更新一次）
+                ApplyHostsNow(false, _hostsCts != null ? _hostsCts.Token : System.Threading.CancellationToken.None, true, true);
+            }
+            catch (Exception ex) { Util.Log("hosts 定期更换异常: " + ex.Message); }
+        }
 
         System.Threading.Timer _healthTimer;
         /// <summary>上次健康检查触发的重测时间，用于冷却，避免每分钟弹一次 UAC</summary>
@@ -407,7 +701,7 @@ namespace GhBooster
                         if ((DateTime.Now - _lastHealthRetry).TotalMinutes < 10) return;
                         _lastHealthRetry = DateTime.Now;
                         Util.Log("hosts 健康检查：优选开关是开着的但 hosts 为空（之前回退过 DNS），尝试重新写入");
-                        ApplyHostsNow(false, _hostsCts != null ? _hostsCts.Token : System.Threading.CancellationToken.None);
+                        ApplyHostsNow(false, _hostsCts != null ? _hostsCts.Token : System.Threading.CancellationToken.None, false, true);
                         return;
                     }
 
@@ -452,20 +746,23 @@ namespace GhBooster
                         return;
                     }
                     _lastHealthRetry = DateTime.Now;
-                    ApplyHostsNow(false, _hostsCts != null ? _hostsCts.Token : System.Threading.CancellationToken.None);
+                    // 静默写入 + 原地更新列表（不清空重建，不闪空白）
+                    ApplyHostsNow(false, _hostsCts != null ? _hostsCts.Token : System.Threading.CancellationToken.None, false, true);
                 }
                 catch (Exception ex) { Util.Log("hosts 健康检查异常: " + ex.Message); }
             }, null, TimeSpan.FromSeconds(60), TimeSpan.FromSeconds(60));
         }
 
-        void ApplyHostsNow(bool interactive, System.Threading.CancellationToken token = default(System.Threading.CancellationToken), bool forceReProbe = false)
+        void ApplyHostsNow(bool interactive, System.Threading.CancellationToken token = default(System.Threading.CancellationToken), bool forceReProbe = false, bool notifyUi = false)
         {
             try
             {
                 if (token.IsCancellationRequested) return;
 
                 // forceReProbe=true 时忽略"沿用现有 IP"，全部重测（用户点"刷新 IP"的语义）
-                Dictionary<string, string> best = HostsManager.ProbeBest(!forceReProbe);
+                // 进度回调只在用户主动操作时接，后台静默写入不打扰界面
+                Dictionary<string, string> best = HostsManager.ProbeBest(!forceReProbe,
+                    interactive ? OnProbeProgress : null);
                 if (token.IsCancellationRequested || !Settings.AutoHosts)
                 {
                     Util.Log("hosts 写入被取消（用户已关闭优选）");
@@ -606,19 +903,39 @@ namespace GhBooster
                     return;
                 }
                 // ============================================================
-                // 【先测速、先展示，再写入】
+                // 只有**用户主动触发**（点开关 / 刷新 IP）才走
+                // 「先显示 IP → 再测速（延迟）→ 最后写入」。
                 //
-                // 用户的要求：测速结果应该先出现在列表里，让用户看到"选出了哪些 IP"，
-                // 然后再去写 hosts（那一步会弹 UAC，可能要等用户点确认）。
-                //
-                // 之前的顺序是先 Apply 再刷新列表，中间隔着一次 UAC 等待，
-                // 用户点完开关后只能干瞪眼，不知道软件在干什么。
+                // 后台健康检查 / 5 分钟定时器也会调用这里，但它们必须静默：
+                // 不能清空/重建列表，只能在写入成功后**原地替换**行内容。
                 // ============================================================
-                if (OnProbeFinished != null)
+                List<HostsManager.Entry> preview = new List<HostsManager.Entry>();
+                foreach (string d in HostsManager.WebDomains)
                 {
-                    try { OnProbeFinished(best); } catch { }
-                    // 给 UI 一点时间把结果画出来（这里是后台线程）
-                    try { System.Threading.Thread.Sleep(350); } catch { }
+                    string ip;
+                    if (!best.TryGetValue(d, out ip) || string.IsNullOrEmpty(ip)) continue;
+                    HostsManager.Entry e = new HostsManager.Entry();
+                    e.Domain = d;
+                    e.Ip = ip;
+                    preview.Add(e);
+                }
+
+                if (interactive)
+                {
+                    // ① 先显示 IP
+                    if (OnProbeFinished != null) { try { OnProbeFinished(preview); } catch { } }
+
+                    // ② 再测速（并行，5 秒封顶）
+                    try { HostsManager.MeasureEntries(preview, 5000); } catch { }
+                    if (OnProbeMeasured != null) { try { OnProbeMeasured(preview); } catch { } }
+
+                    // 给 UI 时间把 IP + 延迟画出来，再去弹 UAC
+                    try { System.Threading.Thread.Sleep(800); } catch { }
+                }
+                else
+                {
+                    // 静默写入：也测一次延迟，但只用于写入后原地更新列表，不提前展示
+                    try { HostsManager.MeasureEntries(preview, 5000); } catch { }
                 }
 
                 if (token.IsCancellationRequested || !Settings.AutoHosts) return;
@@ -626,9 +943,35 @@ namespace GhBooster
                 string msg;
                 bool ok = HostsManager.Apply(best, out msg);
                 Util.Log("hosts 优选：" + (ok ? msg : "失败 " + msg));
-                if (interactive) ToastUi(ok ? "hosts 已写入：" + msg : "写入 hosts 失败：" + msg);
+                if (interactive)
+                {
+                    ToastUi(ok ? "hosts 已写入：" + msg : "写入 hosts 失败：" + msg);
+                    // 需要管理员时不自动提权，只弹提示框说明
+                    if (!ok && msg != null && msg.IndexOf("管理员", StringComparison.Ordinal) >= 0)
+                        ShowHostsNeedsAdmin(msg);
+                }
+                else if (ok && notifyUi && OnHostsSilentUpdate != null)
+                {
+                    // 定时更换 / 健康检查：写入成功后**原地替换**列表内容，
+                    // 不清空、不重建，用户看不到空白。
+                    try
+                    {
+                        if (_pIp != null && _pIp.Visible)
+                            BeginInvoke(new Action(delegate
+                            {
+                                try { OnHostsSilentUpdate(preview); } catch { }
+                            }));
+                    }
+                    catch { }
+                }
             }
             catch (Exception ex) { Util.Log("ApplyHostsNow 异常: " + ex); }
+            finally
+            {
+                // 计时从这一轮结束开始：成功 → 5 分钟后换一批；
+                // 失败 / 跳过（IP 没变）→ 5 分钟后重试，避免密集弹 UAC。
+                RestartHostsTimer();
+            }
         }
 
         /// <summary>从后台线程弹提示</summary>
@@ -649,6 +992,8 @@ namespace GhBooster
         /// </summary>
         void RestoreSwitchesInBackground()
         {
+            // 按网页加速的出口模式决定是否恢复代理（网页访问只有 IP 直连 / 系统代理）
+            if (Settings.WebExitMode == 0) return;     // IP 直连：不恢复代理
             if (!Settings.ProxyEnabled && !Settings.GlobalEnv) return;
             System.Threading.Tasks.Task.Run(delegate
             {
@@ -932,27 +1277,74 @@ namespace GhBooster
             NavItem n = new NavItem();
             n.Text = text;
             n.IconGlyph = glyph;
+            // 页面序号是 1..6，图标枚举是 0..5
+            n.IconKind = index - 1;
             n.Dock = DockStyle.Top;
-            n.Height = 44;
+            n.Height = Theme.S(46);
             n.Tag = index;
             return n;
         }
 
-        /// <summary>刷新三个页面右上角的"线路"标识</summary>
+        /// <summary>写 hosts 需要管理员权限时弹提示（不自动弹 UAC）</summary>
+        void ShowHostsNeedsAdmin(string msg)
+        {
+            try
+            {
+                if (!IsHandleCreated) return;
+                BeginInvoke(new Action(delegate
+                {
+                    try
+                    {
+                        MessageBox.Show(this,
+                            "修改 hosts 需要管理员权限。\r\n\r\n" +
+                            "程序不会自动弹出 UAC 授权：请右键「GitHubBooster.exe」→「以管理员身份运行」后再试。\r\n\r\n" +
+                            "详细信息：" + msg,
+                            "需要管理员权限", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    }
+                    catch { }
+                }));
+            }
+            catch { }
+        }
+
+        /// <summary>刷新各页面右上角的"线路"标识（每页显示自己的加速方式）</summary>
         void RefreshLineBadge()
         {
-            string text = "线路：" + Util.DownloadModeName(Settings.DownloadLineMode);
             if (_pDownload != null)
             {
-                _pDownload.LineBadge = text;
+                _pDownload.LineBadge = "线路：" + Util.DownloadModeName(Settings.DownloadLineMode);
                 _pDownload.RefreshModeHint(Settings.DownloadLineMode);
                 _pDownload.Invalidate();
             }
-            if (_pAccel != null) { _pAccel.LineBadge = text; _pAccel.Invalidate(); }
-            if (_pClone != null) { _pClone.LineBadge = text; _pClone.Invalidate(); }
+            if (_pClone != null)
+            {
+                _pClone.LineBadge = Settings.CloneUseMirror ? "线路：镜像加速" : "线路：直连（IP）";
+                _pClone.Invalidate();
+            }
+            if (_pAccel != null)
+            {
+                _pAccel.LineBadge = Settings.WebExitMode == 0 ? "线路：IP 直连" : "线路：系统代理";
+                _pAccel.Invalidate();
+            }
         }
 
         /// <summary>设置页改了线路策略后由它调用</summary>
+        /// <summary>写入 hosts 完成后刷新 IP 优选页（状态/延迟）</summary>
+        public void RefreshIpPage()
+        {
+            // 不在 hosts 完成的回调里同步刷新：那时界面还在收尾，直接 RefreshAll 会拖住 UI（表现为未响应）。
+            try
+            {
+                if (!IsHandleCreated) return;
+                System.Threading.Tasks.Task.Run(delegate
+                {
+                    try { System.Threading.Thread.Sleep(300); } catch { }
+                    try { BeginInvoke(new Action(delegate { try { if (_pIp != null) _pIp.RefreshAll(true); } catch { } })); } catch { }
+                });
+            }
+            catch { }
+        }
+
         public void OnLineModeChanged() { RefreshLineBadge(); }
 
         void ShowPage(int index)
@@ -1059,6 +1451,22 @@ namespace GhBooster
 
         public void Toast(string msg)
         {
+            // 后台线程（写入完成、代理回调等）也会调这里。
+            // 直接改控件是跨线程操作，轻则异常被吞、重则界面卡住，所以统一切回 UI 线程。
+            try
+            {
+                if (IsHandleCreated && InvokeRequired)
+                {
+                    BeginInvoke(new Action(delegate
+                    {
+                        Action<string> hh = OnToast;
+                        if (hh != null) hh(msg);
+                    }));
+                    Util.Log("提示: " + msg);
+                    return;
+                }
+            }
+            catch { }
             Action<string> h = OnToast;
             if (h != null) h(msg);
             Util.Log("提示: " + msg);
@@ -1173,6 +1581,9 @@ namespace GhBooster
             if (_tray != null) { _tray.Visible = false; _tray.Dispose(); _tray = null; }
             if (_hostsTimer != null) { _hostsTimer.Dispose(); _hostsTimer = null; }
             if (_healthTimer != null) { _healthTimer.Dispose(); _healthTimer = null; }
+            // BUG-18：退出时必须取消在飞的测速任务，否则它会在 OnFormClosing
+            // 删完 hosts 之后再写回去，用户下次开机发现 hosts 又被改了。
+            try { if (_hostsCts != null) { _hostsCts.Cancel(); } } catch { }
             Close();   // 统一入口：OnFormClosing
         }
 
@@ -1200,6 +1611,10 @@ namespace GhBooster
                 try
                 {
                     Util.Log("========== 开始退出清理 ==========");
+
+                    // 0. 先取消 hosts 在飞任务：否则下面的 Remove 执行完，
+                    //    跑完的测速任务又会把托管块写回去（BUG-18）。
+                    try { if (_hostsCts != null) { _hostsCts.Cancel(); } } catch { }
 
                     // 1. 停代理（不依赖 Proxy 是否存在——上次可能接管了但这次没启动）
                     try { if (Proxy != null) Proxy.Stop(); } catch { }

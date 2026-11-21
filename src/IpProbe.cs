@@ -104,7 +104,7 @@ namespace GhBooster
             {
                 ssl = CreateVerifiedSsl(c.GetStream());
                 Task auth = ssl.AuthenticateAsClientAsync(host, null,
-                    System.Security.Authentication.SslProtocols.Tls12, false);
+                    (System.Security.Authentication.SslProtocols)(3072 | 12288), false);
                 Task done = await Task.WhenAny(auth, Task.Delay(timeoutMs, ct)).ConfigureAwait(false);
                 if (done != auth) { ssl.Dispose(); c.Close(); return null; }
 

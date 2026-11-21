@@ -119,7 +119,9 @@ namespace GhBooster
             message = "";
             try
             {
-                string backup = HostsPath + ".bak-" + DateTime.Now.ToString("yyyyMMddHHmmss");
+                // 备份放程序数据目录，不往系统 etc 目录丢 hosts.bak-时间戳
+                string backup = Path.Combine(Util.DataDir, "hosts.backup.txt");
+                try { Directory.CreateDirectory(Util.DataDir); } catch { }
                 string script =
                     "$p='" + HostsPath + "';" +
                     "Copy-Item -LiteralPath $p -Destination '" + backup + "' -Force;" +
@@ -144,7 +146,7 @@ namespace GhBooster
                         message = "清理进程超时";
                         return false;
                     }
-                    message = "已清理 hosts（备份：" + Path.GetFileName(backup) + "），可能需要重启浏览器 / VSCode";
+                    message = "已清理 hosts（备份在程序数据目录 hosts.backup.txt），可能需要重启浏览器 / VSCode";
                     Util.Log("hosts 已清理，备份 " + backup);
                     return p.ExitCode == 0;
                 }

@@ -234,11 +234,46 @@ namespace GhBooster
             // 用户没开过优选时关闭开关，之前也会弹一次提权窗口，很莫名其妙。
             if (!IsApplied())
             {
+                // 顺手清掉上次写入留下的状态标记和快照，别让它们变成残留
+                try { File.Delete(Path.Combine(Util.DataDir, "hosts.state")); } catch { }
+                try { File.Delete(Path.Combine(Util.DataDir, "hosts.orig")); } catch { }
                 message = "hosts 里没有本程序的条目，无需移除";
                 return true;
             }
             return WriteViaPowerShell(null, out message);
         }
+        /// <summary>清理 etc 目录下历史遗留的 hosts.bak-时间戳（需管理员权限，会弹 UAC）</summary>
+        public static bool CleanOldBackups(out string message)
+        {
+            message = "";
+            try
+            {
+                string etcDir = Path.GetDirectoryName(HostsPath);
+                string script =
+                    "Get-ChildItem -LiteralPath '" + etcDir + "' -Filter 'hosts.bak-*' -File -ErrorAction SilentlyContinue | " +
+                    "ForEach-Object { Remove-Item -LiteralPath $_.FullName -Force }; Write-Output OK";
+                ProcessStartInfo psi = new ProcessStartInfo("powershell.exe",
+                    "-NoProfile -ExecutionPolicy Bypass -Command \"" + script + "\"");
+                psi.UseShellExecute = true;
+                psi.Verb = "runas";
+                psi.WindowStyle = ProcessWindowStyle.Hidden;
+
+                using (Process proc = Process.Start(psi))
+                {
+                    if (proc == null) { message = "无法启动提权进程"; return false; }
+                    if (!proc.WaitForExit(20000)) { message = "提权进程超时"; return false; }
+                }
+                message = "已清理 hosts 旧备份";
+                Util.Log("已清理 hosts 旧备份（etc 目录）");
+                return true;
+            }
+            catch (Exception ex)
+            {
+                message = "清理失败：" + ex.Message;
+                return false;
+            }
+        }
+
         /// <summary>Windows 默认的 hosts 内容（只有注释，没有任何条目）</summary>
         const string DefaultHostsContent =
 @"# Copyright (c) 1993-2009 Microsoft Corp.
@@ -274,7 +309,9 @@ namespace GhBooster
             message = "";
             try
             {
-                string backup = HostsPath + ".bak-" + DateTime.Now.ToString("yyyyMMddHHmmss");
+                // 备份放程序数据目录、固定名字覆盖：不再往系统 etc 目录里丢 hosts.bak-时间戳
+                string backup = Path.Combine(Util.DataDir, "hosts.backup.txt");
+                try { Directory.CreateDirectory(Util.DataDir); } catch { }
                 string temp = Path.Combine(Path.GetTempPath(),
                     "ghb_hosts_default_" + Guid.NewGuid().ToString("N").Substring(0, 8) + ".txt");
                 File.WriteAllText(temp, DefaultHostsContent, new UTF8Encoding(false));
@@ -296,7 +333,7 @@ namespace GhBooster
                 }
                 try { File.Delete(temp); } catch { }
 
-                message = "hosts 已恢复为 Windows 默认内容（原文件备份为 " + Path.GetFileName(backup) + "）";
+                message = "hosts 已恢复为 Windows 默认内容（原文件备份在程序数据目录 hosts.backup.txt）";
                 Util.Log("hosts 已整体重置：" + message);
                 return true;
             }
@@ -336,6 +373,16 @@ namespace GhBooster
         ///   结果标记里的 `>>>` 被命令行当成重定向符，脚本被截断，hosts 被写成了空文件。
         ///   现在所有字符串处理都在 C# 里做完，提权进程只做一件事：把一个临时文件复制过去。
         /// </summary>
+        /// <summary>逐行比较（快照还原用）</summary>
+        static bool SameLines(List<string> a, string[] b)
+        {
+            if (a == null || b == null) return false;
+            if (a.Count != b.Length) return false;
+            for (int i = 0; i < a.Count; i++)
+                if (a[i] != b[i]) return false;
+            return true;
+        }
+
         static bool WriteViaPowerShell(string payload, out string message)
         {
             message = "";
@@ -376,11 +423,82 @@ namespace GhBooster
                     if (!skipping) keep.Add(l);
                 }
 
+                // 写入前保存原始 hosts 快照（仅首次），移除时整文件还原，保证一字不差。
+                // 快照只存"去掉托管块后的原文"，用户自己加的条目也包含在内。
+                string snapPath = Path.Combine(Util.DataDir, "hosts.orig");
+                if (payload != null && !File.Exists(snapPath))
+                {
+                    try
+                    {
+                        Directory.CreateDirectory(Util.DataDir);
+                        File.WriteAllLines(snapPath, keep.ToArray(), new UTF8Encoding(false));
+                        Util.Log("hosts 原始内容已快照：" + keep.Count + " 行");
+                    }
+                    catch (Exception exSnap) { Util.Log("hosts 快照失败: " + exSnap.Message); }
+                }
+
                 // 追加新块（如果 payload 为空就是只删除）
+                bool addedBlank = false;
+                string body = null;
                 if (payload != null)
                 {
-                    if (keep.Count > 0 && keep[keep.Count - 1].Trim().Length > 0) keep.Add("");
-                    keep.AddRange(payload.Split(new string[] { "\r\n", "\n" }, StringSplitOptions.None));
+                    body = payload.TrimEnd('\r', '\n');
+                    addedBlank = keep.Count > 0 && keep[keep.Count - 1].Trim().Length > 0;
+                    if (addedBlank) keep.Add("");
+                    // payload 以换行结尾，Split 会多出一个空元素——写进去就是块后多一行空行
+                    if (body.Length > 0)
+                        keep.AddRange(body.Split(new string[] { "\r\n", "\n" }, StringSplitOptions.None));
+                }
+                else
+                {
+                    // 只删除：优先按快照整文件精确还原；没有快照再按 state 兜底
+                    bool restored = false;
+                    try
+                    {
+                        if (File.Exists(snapPath))
+                        {
+                            string[] snap = File.ReadAllLines(snapPath, Encoding.UTF8);
+                            if (SameLines(keep, snap))
+                            {
+                                keep = new List<string>(snap);
+                                restored = true;
+                                Util.Log("hosts 按快照精确还原（" + snap.Length + " 行）");
+                            }
+                            else
+                            {
+                                Util.Log("hosts 快照与当前内容不一致（加速期间被改过），只剥离托管块");
+                            }
+                            File.Delete(snapPath);
+                        }
+                    }
+                    catch { }
+
+                    if (!restored)
+                    {
+                        // 精确去掉"上次写入时为分隔块而加的那一个空行"，
+                        // 用户 hosts 末尾原有的空行一律保留（之前误删过 13 行）。
+                        bool needDrop = false;
+                        try
+                        {
+                            string st = Path.Combine(Util.DataDir, "hosts.state");
+                            if (File.Exists(st)) needDrop = File.ReadAllText(st).Trim() == "1";
+                        }
+                        catch { }
+                        if (needDrop && keep.Count > 0 && keep[keep.Count - 1].Trim().Length == 0)
+                            keep.RemoveAt(keep.Count - 1);
+                    }
+                    try { File.Delete(Path.Combine(Util.DataDir, "hosts.state")); } catch { }
+                }
+
+                // 记下这次写入是否在块前加了空行，删除时据此精确还原
+                if (payload != null)
+                {
+                    try
+                    {
+                        Directory.CreateDirectory(Util.DataDir);
+                        File.WriteAllText(Path.Combine(Util.DataDir, "hosts.state"), addedBlank ? "1" : "0");
+                    }
+                    catch { }
                 }
 
                 // 安全检查：新内容不该凭空变空
@@ -410,8 +528,11 @@ namespace GhBooster
                     if (inOwn) ownBlockLines++;
                 }
                 int expectKeep = lines.Count - ownBlockLines;
-                int actualKeep = keep.Count - (payload != null ? payload.Split(new string[] { "\r\n", "\n" }, StringSplitOptions.None).Length : 0);
-                if (expectKeep > 0 && actualKeep < expectKeep)
+                int payloadLines = (body != null && body.Length > 0)
+                    ? body.Split(new string[] { "\r\n", "\n" }, StringSplitOptions.None).Length : 0;
+                int actualKeep = keep.Count - payloadLines;
+                // 删除时可能精确去掉 1 个分隔空行，允许 -1
+                if (expectKeep > 0 && actualKeep < expectKeep - (payload == null ? 1 : 0))
                 {
                     message = "新 hosts 比原来少了 " + (expectKeep - actualKeep) + " 行，已中止（防止误删用户条目）";
                     Util.Log("hosts 写入中止：" + message);
@@ -419,34 +540,51 @@ namespace GhBooster
                 }
 
                 // ---------- 2. 写临时文件 ----------
-                string temp = Path.Combine(Path.GetTempPath(),
-                    "ghb_hosts_" + Guid.NewGuid().ToString("N").Substring(0, 8) + ".txt");
-                File.WriteAllLines(temp, keep.ToArray(), new UTF8Encoding(false));
-                Util.Log("hosts 新内容已写入临时文件：" + temp + "（" + keep.Count + " 行）");
+                // 之前写 %TEMP%，在部分机器上 Temp 目录被 ACL / 安全软件锁住，
+                // File.WriteAllLines 直接抛异常（"对路径 ...\Temp\ghb_hosts_xxx.txt 的访问被拒绝"），
+                // 异常一路往上抛，界面表现为"写入失败 + 未响应"。
+                // 现在：优先写程序数据目录，并整体兜住异常——失败就立刻返回，不再往上抛。
+                string temp = null;
+                try
+                {
+                    Directory.CreateDirectory(Util.DataDir);
+                    temp = Path.Combine(Util.DataDir, "ghb_hosts_write.txt");
+                    File.WriteAllLines(temp, keep.ToArray(), new UTF8Encoding(false));
+                    Util.Log("hosts 新内容已写入临时文件：" + temp + "（" + keep.Count + " 行）");
+                }
+                catch (Exception exTemp)
+                {
+                    message = "写临时文件失败（" + Path.GetFileName(temp ?? "") + "）：" + exTemp.Message;
+                    Util.Log("hosts 写入中止：" + message);
+                    try { if (temp != null && File.Exists(temp)) File.Delete(temp); } catch { }
+                    return false;
+                }
 
                 // ---------- 3. 提权复制 ----------
-                // 脚本里只出现两个路径，没有任何特殊符号，不会被命令行误解析
-                string script = "Copy-Item -LiteralPath '" + temp + "' -Destination '" + HostsPath + "' -Force; " +
-                                "ipconfig /flushdns | Out-Null; Write-Output OK";
-                ProcessStartInfo psi = new ProcessStartInfo("powershell.exe",
-                    "-NoProfile -ExecutionPolicy Bypass -Command \"" + script + "\"");
-                psi.UseShellExecute = true;
-                psi.Verb = "runas";   // 需要管理员
-                psi.WindowStyle = ProcessWindowStyle.Hidden;
-
-                using (Process proc = Process.Start(psi))
+                // ---------- 3. 写入 hosts ----------
+                // 先尝试**直接写**：很多机器的 hosts 对 BUILTIN\Users 组开放写权限，
+                // 这样完全不用弹 UAC。之前一律走 runas，UAC 期间主窗口被挡住，
+                // 用户看到的就是"一写入就卡死"。
+                bool directOk = false;
+                try
                 {
-                    if (proc == null) { message = "无法启动提权进程"; return false; }
-                    if (!proc.WaitForExit(20000))
-                    {
-                        message = "提权进程超时（可能你在 UAC 点了取消）";
-                        return false;
-                    }
-                    if (proc.ExitCode != 0)
-                    {
-                        message = "写入失败（退出码 " + proc.ExitCode + "）";
-                        return false;
-                    }
+                    File.Copy(temp, HostsPath, true);
+                    directOk = true;
+                    Util.Log("hosts 直接写入成功（无需提权）");
+                    FlushDnsCache();
+                }
+                catch (Exception exDirect)
+                {
+                    Util.Log("hosts 直接写入失败：" + exDirect.Message);
+                }
+
+                if (!directOk)
+                {
+                    // 用户要求：需要管理员权限时**不要自动弹 UAC**，直接返回失败让界面提示。
+                    message = "需要管理员权限才能修改 hosts。请右键本程序选择「以管理员身份运行」后重试。";
+                    Util.Log("hosts 写入需要管理员权限，已按要求不自动提权");
+                    try { File.Delete(temp); } catch { }
+                    return false;
                 }
 
                 try { File.Delete(temp); } catch { }
@@ -468,6 +606,16 @@ namespace GhBooster
                 Util.Log("写 hosts 异常: " + ex);
                 return false;
             }
+        }
+
+        [System.Runtime.InteropServices.DllImport("dnsapi.dll", EntryPoint = "DnsFlushResolverCache")]
+        static extern uint DnsFlushResolverCache();
+
+        /// <summary>刷 DNS 解析缓存（普通权限即可，不需要管理员）。</summary>
+        static void FlushDnsCache()
+        {
+            try { DnsFlushResolverCache(); }
+            catch { }
         }
 
         static int CountLines(string s)
@@ -504,7 +652,8 @@ namespace GhBooster
         ///
         /// keepExisting=false（用户点"刷新 IP"）时跳过第 1、2 步，强制全测。
         /// </summary>
-        public static Dictionary<string, string> ProbeBest(bool keepExisting = true)
+        public static Dictionary<string, string> ProbeBest(bool keepExisting = true,
+            Action<string, string> onDomainDone = null)
         {
             Dictionary<string, string> result = new Dictionary<string, string>();
 
@@ -542,6 +691,7 @@ namespace GhBooster
                 {
                     result[d] = curIp;
                     Util.Log("hosts 沿用：{0} → {1}（质量 {2:0.0} 分，达标）", d, curIp, score);
+                    if (onDomainDone != null) { try { onDomainDone(d, curIp); } catch { } }
                 }
                 else
                 {
@@ -574,15 +724,18 @@ namespace GhBooster
                         {
                             lock (result) { result[d] = ips[0]; }
                             Util.Log("hosts 优选 {0} → {1}（{2} 个可用）", d, ips[0], ips.Count);
+                            if (onDomainDone != null) { try { onDomainDone(d, ips[0]); } catch { } }
                         }
                         else
                         {
                             Util.Log("hosts 优选 {0} 失败，跳过", d);
+                            if (onDomainDone != null) { try { onDomainDone(d, ""); } catch { } }
                         }
                     }
                     catch (Exception ex)
                     {
                         Util.Log("hosts 优选 {0} 异常: {1}", d, ex.Message);
+                        if (onDomainDone != null) { try { onDomainDone(d, ""); } catch { } }
                     }
                 });
             }

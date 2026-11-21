@@ -13,11 +13,14 @@ namespace GhBooster
         public bool Enabled = true;
         public string Note = "";
         public bool Builtin = false;
+        // 镜像分类：dl=下载镜像  git=Git 镜像
+        public string Kind = "dl";
         // 运行期统计
         public double SpeedScore = 0;    // bytes/sec 估算
         public int FailCount = 0;
         public int OkCount = 0;
         public DateTime LastProbe = DateTime.MinValue;
+        public int LatencyMs = -1;      // 最近一次测速延迟（-1=未测/失败）
 
         public MirrorDef() { }
         public MirrorDef(string name, string prefix, string note)
@@ -45,7 +48,7 @@ namespace GhBooster
     public sealed class AppSettings
     {
         public List<MirrorDef> Mirrors = new List<MirrorDef>();
-        public int Connections = 16;
+        public int Connections = 5;        // 镜像模式并发（规格默认 5；IP 模式运行时强制 1）
         public string SaveDir = "";
         public string CloneDir = "";
         public string LastCloneUrl = "";
@@ -59,11 +62,21 @@ namespace GhBooster
         public bool MinimizeToTray = true;
         // 克隆页的三个开关，下次打开保持上次的选择
         public bool CloneUseMirror = true;
-        // 下载线路策略：0=自动推荐 1=仅直连IP 2=仅镜像
+        // 下载线路策略：0=自动推荐 1=IP加速 2=镜像加速（规格默认镜像）
         public int DownloadLineMode = 0;
+        // 网页加速页：0=镜像 1=IP 加速（Next UI 使用；默认 IP）
+        public int WebLineMode = 1;
+        // 网络出口模式：0=IP 直连（走 hosts 优选） 1=系统代理（默认 IP 直连）
+        public int WebExitMode = 0;
+        // hosts 定时刷新（规格：收归高级设置）
+        public bool AutoRefreshHosts = true;
         public bool CloneShallow = false;
         public bool ClonePartial = false;
         public List<string> DisabledMirrors = new List<string>();
+        // 镜像节点管理中心：默认自动选择延迟最低节点
+        public bool MirrorAutoSelect = true;
+        // 首次启动已做全量测速（之后只手动触发）
+        public bool FirstRunProbeDone = false;
 
         // ---- 系统代理快照 ----
         // 启用加速前把用户原有的代理配置记下来，关闭时原样恢复。
@@ -92,16 +105,52 @@ namespace GhBooster
         public bool BackupEnvAllExisted = false;
         public bool BackupEnvNoProxyExisted = false;
 
-        public static AppSettings Default()
+        /// <summary>按分类取「启用」的镜像：dl=下载镜像，git=Git 镜像。</summary>
+        public List<MirrorDef> MirrorsOfKind(string kind)
         {
+            List<MirrorDef> r = new List<MirrorDef>();
+            foreach (MirrorDef m in Mirrors)
+                if (m.Enabled && (m.Kind ?? "dl") == kind) r.Add(m);
+            return r;
+        }
+
+        /// <summary>下载用镜像；下载分类为空时回退到全部启用的镜像。</summary>
+        public List<MirrorDef> DownloadMirrors()
+        {
+            List<MirrorDef> r = MirrorsOfKind("dl");
+            if (r.Count == 0) foreach (MirrorDef m in Mirrors) if (m.Enabled) r.Add(m);
+            return r;
+        }
+
+        /// <summary>Git 克隆用镜像；Git 分类为空时回退到下载分类 / 全部启用。</summary>
+        public List<MirrorDef> GitMirrors()
+        {
+            List<MirrorDef> r = MirrorsOfKind("git");
+            if (r.Count == 0) r = DownloadMirrors();
+            return r;
+        }
+
+        public static AppSettings Default()        {
             AppSettings s = new AppSettings();
-            s.Mirrors.Add(new MirrorDef("ghfast", "https://ghfast.top", "主力，国内快") { Builtin = true });
-            s.Mirrors.Add(new MirrorDef("gh-proxy", "https://gh-proxy.com", "稳定，可分摊") { Builtin = true });
-            s.Mirrors.Add(new MirrorDef("ghproxy.net", "https://ghproxy.net", "备用") { Builtin = true });
+            s.Mirrors.Add(new MirrorDef("ghfast", "https://ghfast.top", "主力，国内快") { Builtin = true, Kind = "dl" });
+            s.Mirrors.Add(new MirrorDef("gh-proxy", "https://gh-proxy.com", "稳定，可分摊") { Builtin = true, Kind = "dl" });
+            s.Mirrors.Add(new MirrorDef("ghproxy.net", "https://ghproxy.net", "备用") { Builtin = true, Kind = "dl" });
+            // Git 分类默认节点（内置：可禁用，不可删）
+            s.Mirrors.Add(new MirrorDef("ghfast", "https://ghfast.top", "Git 镜像加速") { Builtin = true, Kind = "git" });
+            s.Mirrors.Add(new MirrorDef("gh-proxy", "https://gh-proxy.com", "Git 备选") { Builtin = true, Kind = "git" });
             s.SaveDir = Path.Combine(
                 Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
             s.CloneDir = Path.Combine(
                 Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Documents", "GitHub");
+            // 规格：下载/克隆默认镜像加速；网页加速默认 IP 加速；修改 hosts 默认开启
+            s.DownloadLineMode = 0;
+            s.CloneUseMirror = true;
+            s.Connections = 5;
+            s.AutoHosts = true;
+            s.MirrorAutoSelect = true;
+            s.WebLineMode = 1;
+            s.WebExitMode = 0;
+            s.AutoRefreshHosts = true;
             return s;
         }
     }
@@ -134,6 +183,7 @@ namespace GhBooster
                     if (string.IsNullOrEmpty(m.Note)) m.Note = "";
                 }
                 if (s.Connections < 1 || s.Connections > 64) s.Connections = 16;
+                if (s.WebLineMode != 0 && s.WebLineMode != 1) s.WebLineMode = 1;
                 return s;
             }
             catch (Exception ex)

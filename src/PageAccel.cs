@@ -15,91 +15,14 @@ namespace GhBooster
     {
         readonly MainForm _main;
         Toggle _sw, _swEnv;
-        // hosts 优选开关统一在「IP 优选」页，这里不再重复
-        Label _lblState, _lblInfo, _lblHint, _lblEnv;
-        Panel _card, _card2;
-        FlatButton _btnSpeed, _btnTestPage, _btnAdd;
-        Panel _mirrorList;
+        Label _lblState, _lblInfo, _lblHint, _lblEnv, _lblEnvHint;
+        Panel _card;
+        FlatButton _btnTestPage;
+        FlatButton _btnExitIp, _btnExitProxy;
+        Label _lblLineHint;
         System.Windows.Forms.Timer _timer;
-        readonly List<MirrorRow> _rows = new List<MirrorRow>();
         Label _lblIssue;
         List<EnvIssue> _envIssues = new List<EnvIssue>();
-
-        sealed class MirrorRow : Control
-        {
-            public MirrorDef Mirror;
-            public string Result = "";
-            public Color ResultColor = Theme.TextDim;
-            public bool Testing;
-            public bool AllowDelete;
-            public event EventHandler DeleteRequested;
-            Rectangle _del = Rectangle.Empty;
-            bool _delHover;
-
-            public MirrorRow(MirrorDef m)
-            {
-                Mirror = m;
-                AllowDelete = !m.Builtin;
-                SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer |
-                         ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
-                Height = 40;
-                BackColor = Theme.Card;
-            }
-
-            protected override void OnMouseMove(MouseEventArgs e)
-            {
-                bool h = AllowDelete && _del.Contains(e.Location);
-                if (h != _delHover) { _delHover = h; Cursor = h ? Cursors.Hand : Cursors.Default; Invalidate(); }
-                base.OnMouseMove(e);
-            }
-
-            protected override void OnMouseLeave(EventArgs e)
-            {
-                _delHover = false; Cursor = Cursors.Default; Invalidate(); base.OnMouseLeave(e);
-            }
-
-            protected override void OnMouseClick(MouseEventArgs e)
-            {
-                if (AllowDelete && _del.Contains(e.Location))
-                {
-                    EventHandler h = DeleteRequested;
-                    if (h != null) h(this, EventArgs.Empty);
-                }
-                base.OnMouseClick(e);
-            }
-
-            protected override void OnPaint(PaintEventArgs e)
-            {
-                Graphics g = e.Graphics;
-                g.Clear(Theme.Card);
-                int rightPad = AllowDelete ? 196 : 170;
-                TextRenderer.DrawText(g, Mirror.Name, Theme.F(9.5f, FontStyle.Bold),
-                    new Rectangle(12, 0, 140, Height), Mirror.Enabled ? Theme.Text : Theme.TextFaint,
-                    TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
-                TextRenderer.DrawText(g, Mirror.Prefix, Theme.F(8.5f),
-                    new Rectangle(146, 0, Math.Max(40, Width - 146 - rightPad), Height), Theme.TextFaint,
-                    TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
-                string txt = Testing ? "测速中…" : Result;
-                Color c = Testing ? Theme.Yellow : ResultColor;
-                TextRenderer.DrawText(g, txt, Theme.F(9f),
-                    new Rectangle(Width - rightPad + 10, 0, 150, Height), c,
-                    TextFormatFlags.VerticalCenter | TextFormatFlags.Right | TextFormatFlags.NoPrefix);
-
-                if (AllowDelete)
-                {
-                    _del = new Rectangle(Width - 30, (Height - 22) / 2, 22, 22);
-                    if (_delHover) Theme.FillRound(g, _del, 4, ColorTranslator.FromHtml("#21262D"));
-                    using (Pen p = new Pen(_delHover ? Theme.Red : Theme.TextFaint, 1.2f))
-                    {
-                        g.SmoothingMode = SmoothingMode.AntiAlias;
-                        int cx = _del.X + 11, cy = _del.Y + 11;
-                        g.DrawLine(p, cx - 4, cy - 4, cx + 4, cy + 4);
-                        g.DrawLine(p, cx + 4, cy - 4, cx - 4, cy + 4);
-                    }
-                }
-                else _del = Rectangle.Empty;
-            }
-        }
 
         public PageAccel(MainForm main)
         {
@@ -107,167 +30,144 @@ namespace GhBooster
             Title = "网页加速";
             Subtitle = "开启本地智能代理：GitHub 域名自动优选最快 IP，打不开时自动换线路重试";
 
+            // ---- 网页加速页不再滚动：标题固定，卡片直接铺在页面里 ----
             _card = new Panel();
             _card.BackColor = Theme.Card;
-            _card.Location = new Point(32, 92);
-            _card.Height = 296;
+            _card.Location = new Point(Theme.S(36), Theme.S(ContentTop));
+            _card.Height = Theme.S(278);
             _card.Paint += delegate (object s, PaintEventArgs e)
             {
-                Theme.FillRound(e.Graphics, new Rectangle(0, 0, _card.Width - 1, _card.Height - 1), 10, Theme.Card);
-                Theme.DrawRound(e.Graphics, new Rectangle(0, 0, _card.Width - 1, _card.Height - 1), 10, Theme.Border, 1);
+                Rectangle r = new Rectangle(0, 0, _card.Width - 1, _card.Height - 1);
+                Theme.FillRound(e.Graphics, r, Theme.S(12), Theme.Card);
+                Theme.DrawRound(e.Graphics, r, Theme.S(12), Theme.Border, 1);
             };
             Controls.Add(_card);
 
             _sw = new Toggle();
-            _sw.Size = new Size(56, 30);
-            _sw.Location = new Point(24, 22);
+            _sw.Size = Theme.S(56, 32);
+            _sw.Location = new Point(Theme.S(26), Theme.S(26));
             _sw.Changed += delegate { ToggleProxy(_sw.On); };
             _card.Controls.Add(_sw);
 
             _lblState = new Label();
             _lblState.Text = "未开启";
-            _lblState.Font = Theme.F(13f, FontStyle.Bold);
+            _lblState.Font = Theme.F(14f, FontStyle.Bold);
             _lblState.ForeColor = Theme.Text;
-            _lblState.AutoSize = true;
-            _lblState.Location = new Point(96, 18);
+            _lblState.AutoSize = false;
+            _lblState.TextAlign = ContentAlignment.MiddleLeft;
+            _lblState.Location = new Point(Theme.S(100), Theme.S(16));
+            _lblState.Size = Theme.S(220, 40);
             _card.Controls.Add(_lblState);
 
             _lblInfo = new Label();
             _lblInfo.Text = "";
-            _lblInfo.Font = Theme.F(9f);
+            _lblInfo.Font = Theme.F(9.5f);
             _lblInfo.ForeColor = Theme.TextDim;
             _lblInfo.AutoSize = false;
-            _lblInfo.Location = new Point(96, 50);
-            _lblInfo.Size = new Size(700, 20);
+            _lblInfo.TextAlign = ContentAlignment.MiddleLeft;
+            _lblInfo.Location = new Point(Theme.S(100), Theme.S(56));
+            _lblInfo.Size = Theme.S(600, 22);
             _card.Controls.Add(_lblInfo);
 
             _lblHint = new Label();
-            _lblHint.Text = "开启后自动设置 Windows 系统代理，Edge / Chrome 立即生效；关闭即还原。\r\n只接管 GitHub 相关域名，其他网站照常直连，不影响上网。";
-            _lblHint.Font = Theme.F(8.5f);
+            _lblHint.Text = "开启后自动设置 Windows 系统代理，只接管 GitHub 域名；关闭即还原。";
+            _lblHint.Font = Theme.F(9.5f);
             _lblHint.ForeColor = Theme.TextFaint;
-            _lblHint.AutoSize = true;
-            _lblHint.MaximumSize = new Size(820, 0);
-            _lblHint.Location = new Point(96, 76);
+            _lblHint.AutoSize = false;
+            _lblHint.Location = new Point(Theme.S(26), Theme.S(82));
+            _lblHint.Size = Theme.S(820, 20);
             _card.Controls.Add(_lblHint);
 
             _btnTestPage = new FlatButton();
             _btnTestPage.Text = "连通性检测";
-            _btnTestPage.Width = 96;
-            _btnTestPage.Height = 30;
-            _btnTestPage.Location = new Point(600, 18);
+            _btnTestPage.Width = Theme.S(132);
+            _btnTestPage.Height = Theme.S(36);
+            _btnTestPage.Location = new Point(0, Theme.S(20));
             _btnTestPage.Click += delegate { TestConnectivity(); };
             _card.Controls.Add(_btnTestPage);
 
             // ---- 全局加速（环境变量）：让命令行 / VSCode 扩展也走代理 ----
             _swEnv = new Toggle();
-            _swEnv.Size = new Size(44, 24);
-            _swEnv.Location = new Point(24, 134);
+            _swEnv.Size = Theme.S(50, 28);
+            _swEnv.Location = new Point(Theme.S(26), Theme.S(114));
             _swEnv.Changed += delegate { ToggleEnvProxy(_swEnv.On); };
             _card.Controls.Add(_swEnv);
 
             _lblEnv = new Label();
             _lblEnv.Text = "全局加速：让命令行工具、VSCode 扩展、git、npm 也走代理";
-            _lblEnv.Font = Theme.F(9.5f);
+            _lblEnv.Font = Theme.F(10f);
             _lblEnv.ForeColor = Theme.Text;
-            _lblEnv.AutoSize = true;
-            _lblEnv.Location = new Point(80, 130);
+            _lblEnv.AutoSize = false;
+            _lblEnv.TextAlign = ContentAlignment.MiddleLeft;
+            _lblEnv.Location = new Point(Theme.S(88), Theme.S(110));
+            _lblEnv.Size = Theme.S(600, 30);
             _card.Controls.Add(_lblEnv);
 
             Label lblEnvHint = new Label();
-            lblEnvHint.Text = "原理：写入用户环境变量 HTTP_PROXY / HTTPS_PROXY（系统代理对 Node.js 程序无效）。\r\n" +
-                              "开启后需要重启 VSCode / 终端才能生效；关闭时会自动清除。";
-            lblEnvHint.Font = Theme.F(8.5f);
+            lblEnvHint.Text = "原理：写入 HTTP_PROXY / HTTPS_PROXY；重启 VSCode / 终端后生效。";
+            lblEnvHint.Font = Theme.F(9.5f);
             lblEnvHint.ForeColor = Theme.TextFaint;
-            lblEnvHint.AutoSize = true;
-            lblEnvHint.MaximumSize = new Size(760, 0);
-            lblEnvHint.Location = new Point(80, 155);
+            lblEnvHint.AutoSize = false;
+            lblEnvHint.Location = new Point(Theme.S(88), Theme.S(138));
+            lblEnvHint.Size = Theme.S(820, 20);
             _card.Controls.Add(lblEnvHint);
+            _lblEnvHint = lblEnvHint;
 
-            // ---- 环境自检结果（启动时自动检测）----
+            // ---- 环境自检结果 ----
             _lblIssue = new Label();
             _lblIssue.Text = "";
-            _lblIssue.Font = Theme.F(9f, FontStyle.Bold);
+            _lblIssue.Font = Theme.F(9.5f, FontStyle.Bold);
             _lblIssue.ForeColor = Theme.Red;
-            _lblIssue.AutoSize = true;
+            _lblIssue.AutoSize = false;
+            _lblIssue.TextAlign = ContentAlignment.MiddleLeft;
             _lblIssue.Cursor = Cursors.Hand;
-            _lblIssue.Location = new Point(24, 196);
+            _lblIssue.Location = new Point(Theme.S(26), Theme.S(160));
+            _lblIssue.Size = Theme.S(820, 24);
             _lblIssue.Click += delegate { FixEnvIssues(); };
             _card.Controls.Add(_lblIssue);
 
-            // ---- hosts 优选：这里只放一个入口，开关本身统一在「IP 优选」页 ----
-            //
-            // 之前这个页面也有一个「自动 IP 优选」开关，和 IP 优选页的开关是同一个设置，
-            // 两处都能改，容易让人困惑"到底以哪个为准"。现在这里只做跳转。
-            Label lblHostsEntry = new Label();
-            lblHostsEntry.Text = "自动 IP 优选（hosts）：在「IP 优选」页管理 →";
-            lblHostsEntry.Font = Theme.F(9f);
-            lblHostsEntry.ForeColor = Theme.Accent;
-            lblHostsEntry.AutoSize = true;
-            lblHostsEntry.Cursor = Cursors.Hand;
-            lblHostsEntry.Location = new Point(24, 234);
-            lblHostsEntry.Click += delegate { _main.NavigateTo(4); };   // 4 = IP 优选页
-            _card.Controls.Add(lblHostsEntry);
+            // ---- 加速方式：IP 直连（hosts 优选） / 系统代理 ----
+            // 网页访问无法走镜像，所以本页只保留这两种加速方式。
+            Label lblExit = new Label();
+            lblExit.Text = "加速方式";
+            lblExit.Font = Theme.F(9.5f);
+            lblExit.ForeColor = Theme.TextDim;
+            lblExit.AutoSize = false;
+            lblExit.TextAlign = ContentAlignment.MiddleLeft;
+            lblExit.Location = new Point(Theme.S(26), Theme.S(188));
+            lblExit.Size = Theme.S(96, 32);
+            _card.Controls.Add(lblExit);
 
-            _card2 = new Panel();
-            _card2.BackColor = Theme.Card;
-            _card2.Location = new Point(32, 400);
-            _card2.Height = 300;
-            _card2.Paint += delegate (object s, PaintEventArgs e)
-            {
-                Theme.FillRound(e.Graphics, new Rectangle(0, 0, _card2.Width - 1, _card2.Height - 1), 10, Theme.Card);
-                Theme.DrawRound(e.Graphics, new Rectangle(0, 0, _card2.Width - 1, _card2.Height - 1), 10, Theme.Border, 1);
-            };
-            Controls.Add(_card2);
+            _btnExitIp = new FlatButton();
+            _btnExitIp.Text = "IP 直连";
+            _btnExitIp.Width = Theme.S(96);
+            _btnExitIp.Height = Theme.S(32);
+            _btnExitIp.Location = new Point(Theme.S(126), Theme.S(188));
+            _btnExitIp.Click += delegate { SetWebExit(0); };
+            _card.Controls.Add(_btnExitIp);
 
-            Label lt = new Label();
-            lt.Text = "下载镜像测速";
-            lt.Font = Theme.F(10.5f, FontStyle.Bold);
-            lt.ForeColor = Theme.Text;
-            lt.AutoSize = true;
-            lt.Location = new Point(20, 8);
-            _card2.Controls.Add(lt);
+            _btnExitProxy = new FlatButton();
+            _btnExitProxy.Text = "系统代理";
+            _btnExitProxy.Width = Theme.S(112);
+            _btnExitProxy.Height = Theme.S(32);
+            _btnExitProxy.Location = new Point(Theme.S(230), Theme.S(188));
+            _btnExitProxy.Click += delegate { SetWebExit(1); };
+            _card.Controls.Add(_btnExitProxy);
 
-            Label lt2 = new Label();
-            lt2.Text = "按实测延迟排序，最快的会优先用于下载";
-            lt2.Font = Theme.F(8.5f);
-            lt2.ForeColor = Theme.TextFaint;
-            lt2.AutoSize = true;
-            lt2.Location = new Point(20, 37);
-            _card2.Controls.Add(lt2);
+            _lblLineHint = new Label();
+            _lblLineHint.Text = "";
+            _lblLineHint.Font = Theme.F(9.5f);
+            _lblLineHint.ForeColor = Theme.TextFaint;
+            _lblLineHint.AutoSize = false;
+            _lblLineHint.TextAlign = ContentAlignment.MiddleLeft;
+            _lblLineHint.Location = new Point(Theme.S(26), Theme.S(226));
+            _lblLineHint.Size = Theme.S(800, 20);
+            _card.Controls.Add(_lblLineHint);
 
-            _btnSpeed = new FlatButton();
-            _btnSpeed.Text = "开始测速";
-            _btnSpeed.Width = 96;
-            _btnSpeed.Height = 28;
-            _btnSpeed.Location = new Point(_card2.Width - 112, 16);
-            _btnSpeed.Click += delegate { MeasureAsync(); };
-            _card2.Controls.Add(_btnSpeed);
-
-            _btnAdd = new FlatButton();
-            _btnAdd.Text = "+ 添加镜像";
-            _btnAdd.Width = 100;
-            _btnAdd.Height = 28;
-            _btnAdd.Location = new Point(_card2.Width - 220, 16);
-            _btnAdd.Click += delegate { AddMirror(); };
-            _card2.Controls.Add(_btnAdd);
-
-            _mirrorList = new Panel();
-            _mirrorList.BackColor = Theme.Card;
-            _mirrorList.Location = new Point(12, 72);
-            _mirrorList.AutoScroll = true;
-            _card2.Controls.Add(_mirrorList);
-
-            _card2.Resize += delegate
-            {
-                _btnSpeed.Left = _card2.Width - 112;
-                _btnAdd.Left = _card2.Width - 220;
-                _mirrorList.Size = new Size(_card2.Width - 24, _card2.Height - 84);
-                foreach (MirrorRow r in _rows) { r.Width = _mirrorList.ClientSize.Width - 2; }
-            };
+            RefreshWebModeButtons();
 
             Resize += delegate { DoLayout(); };
             DoLayout();
-            BuildRows();
 
             _timer = new System.Windows.Forms.Timer();
             _timer.Interval = 800;
@@ -278,92 +178,63 @@ namespace GhBooster
         void DoLayout()
         {
             if (_card == null) return;
-            _card.Width = Width - 64;
-            _card2.Width = Width - 64;
-            _card2.Top = 404;
-            _card2.Height = Math.Max(160, Height - 404 - 20);
-            _btnSpeed.Left = _card2.Width - 112;
-            _btnAdd.Left = _card2.Width - 220;
-            _btnTestPage.Left = _card.Width - 112;
-            _lblHint.MaximumSize = new Size(_card.Width - 130, 0);
-            _lblInfo.Width = _card.Width - 140;
-            foreach (MirrorRow r in _rows) r.Width = _mirrorList.ClientSize.Width - 2;
+
+            int content = Math.Max(Theme.S(320), ClientSize.Width - Theme.S(72));
+            _card.Width = content;
+            _card.Left = Theme.S(36);
+            _card.Top = Theme.S(ContentTop);
+
+            _btnTestPage.Left = _card.Width - Theme.S(26) - _btnTestPage.Width;
+            _lblHint.Width = Math.Max(Theme.S(300), _card.Width - Theme.S(52));
+            _lblEnv.Width = Math.Max(Theme.S(300), _card.Width - Theme.S(114));
+            if (_lblEnvHint != null) _lblEnvHint.Width = Math.Max(Theme.S(300), _card.Width - Theme.S(114));
+            _lblInfo.Width = Math.Max(Theme.S(200), _btnTestPage.Left - Theme.S(100) - Theme.S(16));
+            _lblIssue.Width = _card.Width - Theme.S(52);
+            _lblLineHint.Width = _card.Width - Theme.S(52);
         }
 
-        public void BuildRows()
+        /// <summary>
+        /// 只停代理、还原系统代理/环境变量，**不动 hosts**。
+        /// 给"切换到 hosts 优选"用：优选会自己覆盖 hosts 块，
+        /// 这里再走一遍 SetAutoHosts(false) 只会多弹一次 UAC、还可能和写入打架。
+        ///
+        /// 这个方法会在**后台线程**被调用（停代理 + 环境变量广播很慢，不能占 UI 线程），
+        /// 所以界面控件一律切回 UI 线程更新。
+        /// </summary>
+        public void StopProxyOnly(bool silent = true)
         {
-            foreach (MirrorRow r in _rows) { _mirrorList.Controls.Remove(r); r.Dispose(); }
-            _rows.Clear();
-            int y = 0;
-            foreach (MirrorDef m in _main.Settings.Mirrors)
+            try
             {
-                MirrorRow row = new MirrorRow(m);
-                row.Left = 0;
-                row.Top = y;
-                row.Width = _mirrorList.ClientSize.Width - 2;
-                MirrorRow rr = row;
-                row.DeleteRequested += delegate { DeleteMirror(rr.Mirror); };
-                _mirrorList.Controls.Add(row);
-                _rows.Add(row);
-                y += 40;
-            }
-            _mirrorList.AutoScrollMinSize = new Size(0, y);
-        }
-
-        void AddMirror()
-        {
-            using (MirrorDialog d = new MirrorDialog(null))
-            {
-                if (d.ShowDialog(this) != DialogResult.OK || d.Result == null) return;
-                string prefix = d.Result.Prefix;
-                if (_main.Settings.Mirrors.Exists(delegate (MirrorDef m) { return m.Prefix.Equals(prefix, StringComparison.OrdinalIgnoreCase); }))
-                {
-                    MessageBox.Show(this, "这个镜像已经添加过了", "提示", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                    return;
-                }
-                _main.Settings.Mirrors.Add(d.Result);
+                if (_main.Proxy != null) _main.Proxy.Stop();
+                MainForm.SetSystemProxy(false);
+                _main.Settings.ProxyEnabled = false;
+                _main.Settings.SetSystemProxy = false;
+                if (ProxyEnv.IsEnabled) ProxyEnv.Disable();
+                _main.Settings.GlobalEnv = false;
                 SettingsStore.Save(_main.Settings);
-                BuildRows();
-                _main.Toast("已添加镜像 " + d.Result.Name);
-                // 加完马上测一下，能不能用当场就知道
-                MirrorRow row = _rows.Find(delegate (MirrorRow r) { return r.Mirror == d.Result; });
-                if (row != null)
-                {
-                    Task t = MeasureRowAsync(row);
-                    t.ContinueWith(delegate
-                    {
-                        try
-                        {
-                            BeginInvoke(new Action(delegate
-                            {
-                                if (row.ResultColor == Theme.Red)
-                                    MessageBox.Show(this,
-                                        "这个镜像没通过测速（" + row.Result + "）。\n\n" +
-                                        "请确认：\n" +
-                                        "1. 地址是不是「前缀 + 完整 GitHub 地址」这种格式；\n" +
-                                        "2. 站点本身是否可访问。",
-                                        "镜像不可用", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                            }));
-                        }
-                        catch { }
-                    });
-                }
-            }
-        }
+                Util.Log("本地代理已停止（切换到 hosts 优选）");
 
-        void DeleteMirror(MirrorDef m)
-        {
-            if (m.Builtin) return;
-            if (MessageBox.Show(this, "删除镜像「" + m.Name + "」？", "确认",
-                MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
-            _main.Settings.Mirrors.Remove(m);
-            SettingsStore.Save(_main.Settings);
-            BuildRows();
+                // 界面更新切回 UI 线程
+                Action ui = delegate
+                {
+                    try
+                    {
+                        _swEnv.On = false;
+                        _sw.On = false;
+                        _lblState.Text = "未开启";
+                        _lblState.ForeColor = Theme.Text;
+                        _lblInfo.Text = "代理未运行";
+                    }
+                    catch { }
+                };
+                try { if (IsHandleCreated && InvokeRequired) BeginInvoke(ui); else ui(); } catch { }
+            }
+            catch (Exception ex) { Util.Log("停止代理失败: " + ex.Message); }
         }
 
         public void SyncFromSettings()
         {
-            BuildRows();
+            // 镜像管理已统一到设置页，本页无需刷新列表。
         }
 
         /// <summary>看门狗发现代理意外停止时调用：把界面开关拨回"未开启"</summary>
@@ -380,12 +251,134 @@ namespace GhBooster
             catch { }
         }
 
-        public void ToggleProxy(bool on, bool silent = false)
+        /// <summary>镜像测速已迁移到设置页，本页不再触发测速。</summary>
+        public void ProbeAllMirrors()
+        {
+        }
+
+        /// <summary>切换网络出口：0=IP 直连（hosts 优选） 1=系统代理。</summary>
+        bool _webBusy;
+
+
+        void SetWebExit(int mode)
+        {
+            if (_webBusy) return;
+            _webBusy = true;
+            try
+            {
+                bool proxyOn = _main.Proxy != null && _main.Proxy.Running;
+                bool changed = _main.Settings.WebExitMode != mode;
+
+                // 代理已打开且要切换方式时，先弹提示框让用户确认；
+                // 弹框期间不改任何状态，点取消就完全保持原样。
+                if (proxyOn && changed)
+                {
+                    bool go = ConfirmDialog.Ask(FindForm(),
+                        "切换加速方式",
+                        mode == 0
+                            ? "当前本地代理正在运行，加速方式是「系统代理」。\n\n" +
+                              "切换为「IP 直连」会：\n" +
+                              "· 关闭系统代理（浏览器不再走本地代理）\n" +
+                              "· 把最快 IP 写入 hosts，浏览器直连该 IP\n\n" +
+                              "是否继续？（取消则保持「系统代理」不变）"
+                            : "当前本地代理正在运行，加速方式是「IP 直连」。\n\n" +
+                              "切换为「系统代理」会：\n" +
+                              "· 清除 hosts 里的 IP 直连条目\n" +
+                              "· 让浏览器改走本地代理 127.0.0.1:" + _main.Settings.ProxyPort + "\n\n" +
+                              "是否继续？（取消则保持「IP 直连」不变）",
+                        mode == 0 ? "切换为 IP 直连" : "切换为系统代理",
+                        "取消");
+                    if (!go) return;   // 取消：不改加速方式、不改任何状态
+                }
+
+                _main.Settings.WebExitMode = mode;
+                SettingsStore.Save(_main.Settings);
+                RefreshWebModeButtons();
+
+                if (mode == 0)
+                {
+                    // IP 直连：代理进程保持运行，只关系统代理并写 hosts
+                    MainForm.SetSystemProxy(false);
+                    _main.Toast("加速方式：IP 直连，正在写入 hosts…");
+                    _main.SetAutoHosts(true, delegate
+                    {
+                        try
+                        {
+                            _main.RefreshIpPage();   // 让 IP 优选页的「待写入」变成延迟/已写入
+                            if (HostsManager.IsApplied())
+                                _main.Toast("IP 直连：hosts 已写入（系统代理已关闭）");
+                            else
+                                _main.Toast("IP 直连：hosts 未写入，请到「IP 优选」页查看原因");
+                        }
+                        catch { }
+                    });
+                }
+                else
+                {
+                    // 系统代理：清 hosts，确保代理运行，开系统代理
+                    _main.CancelHostsPipeline();
+                    _main.SetAutoHosts(false);
+                    if (!proxyOn)
+                    {
+                        _sw.On = true;
+                        ToggleProxy(true, true);
+                    }
+                    MainForm.SetSystemProxy(true, _main.Settings.ProxyPort);
+                    _main.Toast("加速方式：系统代理（hosts 条目已清除）");
+                }
+            }
+            finally { _webBusy = false; }
+        }
+        void RefreshWebModeButtons()
+        {
+            int exit = _main.Settings.WebExitMode;
+            if (_btnExitIp != null) { _btnExitIp.Primary = exit == 0; _btnExitIp.Invalidate(); }
+            if (_btnExitProxy != null) { _btnExitProxy.Primary = exit == 1; _btnExitProxy.Invalidate(); }
+            if (_lblLineHint != null)
+                _lblLineHint.Text = exit == 0
+                    ? "IP 直连：浏览器走 hosts 优选 IP，不经过本地代理"
+                    : "系统代理：浏览器走本地代理，hosts 优选规则暂不生效";
+        }
+
+                public void ToggleProxy(bool on, bool silent = false)
         {
             try
             {
                 if (on)
                 {
+                    // 两者互斥（用户要求）：优选开着时先弹软件内确认框，由用户决定。
+                    // 启动静默恢复（silent=true）不弹窗，直接跳过优选恢复。
+                    if (!silent && (HostsManager.IsApplied() || _main.Settings.AutoHosts))
+                    {
+                        bool go = ConfirmDialog.Ask(FindForm(),
+                            "切换加速方式",
+                            "「网页加速」有两种加速方式：\n\n" +
+                            "· IP 直连：把最快 IP 写进 hosts，浏览器不经过本地代理\n" +
+                            "· 系统代理：浏览器走本地代理 127.0.0.1:" + _main.Settings.ProxyPort + "\n\n" +
+                            "同一个请求只能由其中一种接管。是否关闭「IP 直连（hosts）」并改用「系统代理」？",
+                            "关闭 IP 直连，改用系统代理",
+                            "取消");
+                        if (!go)
+                        {
+                            _sw.On = false;   // 用户取消：开关回弹
+                            // 按钮/加速方式也要回退到「IP 直连」，否则界面显示系统代理但实际没开
+                            _main.Settings.WebExitMode = 0;
+                            SettingsStore.Save(_main.Settings);
+                            RefreshWebModeButtons();
+                            return;
+                        }
+
+                        _main.CancelHostsPipeline();
+                        if (HostsManager.IsApplied())
+                        {
+                            System.Threading.Tasks.Task.Run(delegate
+                            {
+                                try { string rm; HostsManager.Remove(out rm); } catch { }
+                            });
+                        }
+                        _main.Toast("已关闭 IP 优选，改用网页加速");
+                    }
+
                     if (_main.Proxy == null) _main.Proxy = new ProxyServer(_main.Settings.ProxyPort);
                     _main.Proxy.Start();
                     MainForm.SetSystemProxy(true, _main.Proxy.Port);
@@ -393,28 +386,14 @@ namespace GhBooster
                     _main.Settings.ProxyEnabled = true;
                     _main.Settings.SetSystemProxy = true;
                     _main.Settings.GlobalEnv = _swEnv.On;
+                    if (!silent) _main.Settings.WebExitMode = 1;   // 只有用户手动开代理才切加速方式；开机恢复不覆盖
                     SettingsStore.Save(_main.Settings);
+                    RefreshWebModeButtons();
                     _lblState.Text = "正在加速";
                     _lblState.ForeColor = Theme.Green;
 
-                    // 【重复开关清理】
-                    //
-                    // hosts 优选和本地代理是两套并行方案，但同时开只有代理生效：
-                    // 代理收到的是 CONNECT 里的域名，由代理自己解析，不读本地 hosts。
-                    // 留着 hosts 的结果是 IP 优选页显示一堆"不可达"的过期条目，
-                    // 开关还写着"已开启"，看起来像坏了。
-                    //
-                    // 所以开代理时把 hosts 优选关掉，保持状态诚实。
-                    try
-                    {
-                        if (HostsManager.IsApplied())
-                        {
-                            Util.Log("开启本地代理：hosts 优选在代理模式下不生效，已自动关闭");
-                            _main.SetAutoHosts(false);
-                            _main.Toast("已开启代理，hosts 优选已自动关闭（代理会自己解析域名）");
-                        }
-                    }
-                    catch { }
+                    // hosts 优选已在上面按用户选择关闭（或启动静默路径跳过）。
+                    // 两者只能开一个：开代理时不保留 hosts 条目。
                 }
                 else
                 {
@@ -440,6 +419,10 @@ namespace GhBooster
                     catch (Exception hex) { Util.Log("关闭加速时停止 hosts 优选异常: " + hex.Message); }
 
                     SettingsStore.Save(_main.Settings);
+                    // 关代理 → 加速方式回到「IP 直连」（hosts 优选若开着仍生效）
+                    if (_main.Settings.WebExitMode == 1) _main.Settings.WebExitMode = 0;
+                    SettingsStore.Save(_main.Settings);
+                    RefreshWebModeButtons();
                     _lblState.Text = "未开启";
                     _lblState.ForeColor = Theme.Text;
                 }
@@ -619,15 +602,12 @@ namespace GhBooster
             {
                 _lblIssue.Text = "";
                 _lblIssue.Visible = false;
-                _card.Height = 296;
-                _card2.Top = 404;
+                DoLayout();
                 return;
             }
             string first = _envIssues[0].Title;
             _lblIssue.Text = "⚠ 环境问题 " + _envIssues.Count + " 项：" + first + "   点这里一键修复";
             _lblIssue.Visible = true;
-            _card.Height = 326;
-            _card2.Top = 434;
             DoLayout();
         }
 
@@ -731,108 +711,15 @@ namespace GhBooster
         /// <summary>还原 hosts：把本程序写入的那一段删掉，并刷新 DNS</summary>
         void RestoreHosts()
         {
-            // 【P1-15 补完】Remove 会启动提权进程，必须在后台跑，否则窗口变灰"未响应"
-            if (!HostsManager.IsApplied())
+            // 统一走 SetAutoHosts(false)：取消在飞任务、关定时器、异步 Remove，
+            // 并正确处理"本来就没有托管块"的情况（不弹无谓的 UAC）。
+            // 之前这里自己写 Settings + Task.Run(Remove)，绕过了取消逻辑，
+            // 在飞的测速任务可能在删除后又把 hosts 写回去（BUG-18）。
+            _main.SetAutoHosts(false, delegate
             {
-                _main.Settings.AutoHosts = false;
-                SettingsStore.Save(_main.Settings);
-                _main.Toast("hosts 里没有本程序的条目，无需还原");
-                return;
-            }
-
-            _main.Settings.AutoHosts = false;
-            SettingsStore.Save(_main.Settings);
-            _main.Toast("正在还原 hosts…（会请求管理员权限）");
-
-            System.Threading.Tasks.Task.Run(delegate
-            {
-                string msg = "";
-                bool ok = false;
-                try { ok = HostsManager.Remove(out msg); }
-                catch (Exception ex) { msg = ex.Message; }
-
-                try
-                {
-                    BeginInvoke(new Action(delegate
-                    {
-                        if (ok) _main.Toast("hosts 已还原：" + msg);
-                        else MessageBox.Show(this, "还原 hosts 失败：\r\n\r\n" + msg,
-                                 "还原失败", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                    }));
-                }
-                catch { }
+                try { _main.Toast("hosts 已还原"); } catch { }
             });
         }
 
-        async void MeasureAsync()
-        {
-            _btnSpeed.Enabled = false;
-            _btnSpeed.Text = "测速中…";
-            List<Task> tasks = new List<Task>();
-            foreach (MirrorRow row in _rows) tasks.Add(MeasureRowAsync(row));
-            await Task.WhenAll(tasks);
-            _btnSpeed.Enabled = true;
-            _btnSpeed.Text = "重新测速";
-        }
-
-        /// <summary>测一条镜像：能不能连通、快不快</summary>
-        async Task MeasureRowAsync(MirrorRow r)
-        {
-            string sample = "https://raw.githubusercontent.com/torvalds/linux/master/README";
-            r.Testing = true;
-            r.Result = "";
-            r.Invalidate();
-            Stopwatch sw = Stopwatch.StartNew();
-            string result;
-            Color c;
-            try
-            {
-                using (HttpClient cl = HttpEngine.NewClient(15))
-                {
-                    string u = r.Mirror.Build(sample);
-                    using (HttpResponseMessage resp = await cl.GetAsync(u).ConfigureAwait(false))
-                    {
-                        sw.Stop();
-                        if (resp.IsSuccessStatusCode)
-                        {
-                            long len = resp.Content.Headers.ContentLength ?? 0;
-                            if (len > 0)
-                            {
-                                result = sw.ElapsedMilliseconds + " ms";
-                                c = sw.ElapsedMilliseconds < 1500 ? Theme.Green
-                                  : sw.ElapsedMilliseconds < 4000 ? Theme.Yellow : Theme.Red;
-                            }
-                            else
-                            {
-                                result = "返回空";
-                                c = Theme.Red;
-                            }
-                        }
-                        else
-                        {
-                            result = "HTTP " + (int)resp.StatusCode;
-                            c = Theme.Red;
-                        }
-                    }
-                }
-            }
-            catch (Exception ex)
-            {
-                sw.Stop();
-                result = ex is TaskCanceledException ? "超时" : "不可用";
-                c = Theme.Red;
-            }
-            try
-            {
-                BeginInvoke(new Action(delegate
-                {
-                    r.Testing = false;
-                    r.Result = result;
-                    r.ResultColor = c;
-                    r.Invalidate();
-                }));
-            }
-            catch { }
-        }
     }
 }
