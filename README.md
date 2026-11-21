@@ -21,10 +21,6 @@ GitHubBooster/
 ├─ CHANGELOG.md         版本记录
 ├─ LICENSE              MIT
 └─ .gitignore
-```
-
-**不在仓库里的东西**：构建与打包脚本（`build.ps1` / `pack.ps1` / `archive.ps1`）、内置便携 Git（MinGit）、用户指南 `GUIDE.md`、交接文档、PKI 签名脚本（`pki/`）。这些属于本地工程设施，没有随源码发布，所以克隆本仓库不能直接产出 exe，编译方式见 [Build](#build)。
-
 ---
 
 ## Features
