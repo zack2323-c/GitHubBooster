@@ -565,10 +565,20 @@ namespace GhBooster.Tests
             try
             {
                 ps.Start();
-                Thread.Sleep(300);
-                using (System.Net.Sockets.TcpClient c = new System.Net.Sockets.TcpClient())
+                // 【修复】ProxyServer.Start() 在首选端口被占时会顺延到 _port，
+                // 必须用 ps.Port 连接；并把固定 Sleep 改成 2 秒内轮询连接。
+                int realPort = ps.Port;
+                bool connected = false;
+                System.Net.Sockets.TcpClient c = new System.Net.Sockets.TcpClient();
+                int connDeadline = Environment.TickCount + 2000;
+                while (!connected && Environment.TickCount < connDeadline)
                 {
-                    c.Connect("127.0.0.1", port);
+                    try { c.Connect("127.0.0.1", realPort); connected = true; }
+                    catch { Thread.Sleep(50); }
+                }
+                if (!connected) { Check("P4-38 空闲断开：连上代理", false, "connect timeout port=" + realPort); return; }
+                using (c)
+                {
                     System.Net.Sockets.NetworkStream ns = c.GetStream();
                     byte[] req = System.Text.Encoding.ASCII.GetBytes(
                         "CONNECT 127.0.0.1:" + silentPort + " HTTP/1.1\r\nHost: 127.0.0.1:" + silentPort + "\r\n\r\n");
@@ -624,10 +634,20 @@ namespace GhBooster.Tests
             try
             {
                 ps.Start();
-                Thread.Sleep(300);
-                using (System.Net.Sockets.TcpClient c = new System.Net.Sockets.TcpClient())
+                // 【修复】ProxyServer.Start() 在首选端口被占时会顺延到 _port，
+                // 必须用 ps.Port 连接；并把固定 Sleep 改成 2 秒内轮询连接。
+                int realPort = ps.Port;
+                bool connected = false;
+                System.Net.Sockets.TcpClient c = new System.Net.Sockets.TcpClient();
+                int connDeadline = Environment.TickCount + 2000;
+                while (!connected && Environment.TickCount < connDeadline)
                 {
-                    c.Connect("127.0.0.1", port);
+                    try { c.Connect("127.0.0.1", realPort); connected = true; }
+                    catch { Thread.Sleep(50); }
+                }
+                if (!connected) { Check("P4-38 空闲断开：连上代理", false, "connect timeout port=" + realPort); return; }
+                using (c)
+                {
                     System.Net.Sockets.NetworkStream ns = c.GetStream();
                     byte[] req = System.Text.Encoding.ASCII.GetBytes(
                         "CONNECT 127.0.0.1:" + chattyPort + " HTTP/1.1\r\nHost: 127.0.0.1:" + chattyPort + "\r\n\r\n");
@@ -638,7 +658,17 @@ namespace GhBooster.Tests
                     // 先收到上游数据（gotData=1），再等空闲阈值
                     c.ReceiveTimeout = 2000;
                     byte[] buf = new byte[16];
-                    int n = ns.Read(buf, 0, buf.Length);
+                    // 【修复】TCP 是字节流，单次 Read 可能只返回 1 字节；
+                    // 改成循环读到 >=2 字节或 2 秒超时。
+                    int n = 0;
+                    int readDeadline = Environment.TickCount + 2000;
+                    while (n < 2 && Environment.TickCount < readDeadline)
+                    {
+                        int r;
+                        try { r = ns.Read(buf, n, buf.Length - n); } catch { break; }
+                        if (r <= 0) break;
+                        n += r;
+                    }
                     Check("P4-39 空闲断开：先收到数据", n >= 2, "n=" + n);
 
                     Thread.Sleep(1600);   // 超过 700ms 空闲阈值

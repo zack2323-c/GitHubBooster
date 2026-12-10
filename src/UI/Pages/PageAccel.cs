@@ -101,6 +101,9 @@ namespace GhBooster
                 _lblState.Text = "已停止";
                 _lblState.ForeColor = Theme.Bad;
                 _lblInfo.Text = "代理意外停止，系统代理已自动还原";
+                // 运行期意外退出：补发 ProxyExited，让状态机把状态回退到 Off
+                // （启动失败走 ToggleProxy 的 catch；这里覆盖看门狗检测到的运行期退出）
+                WebAccelEngine.Dispatch(WebAccelTransition.Transition(CurrentWebState(), WebAccelInput.ProxyExited), _webEffects);
                 UpdateState();
             }
             catch { }

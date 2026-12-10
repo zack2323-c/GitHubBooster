@@ -49,7 +49,7 @@ namespace GhBooster
 
                     // P3：代理启动成功 → 状态机确认（仅系统代理模式下发 ProxyConfirmed，IP 直连下代理只待命）
                     if (_main.Settings.WebExitMode == 1)
-                        WebAccelEngine.Dispatch(WebAccelTransition.Transition(WebAccelState.SystemProxy, WebAccelInput.ProxyConfirmed), _webEffects);
+                        WebAccelEngine.Dispatch(WebAccelTransition.Transition(CurrentWebState(), WebAccelInput.ProxyConfirmed), _webEffects);
 
                     // 开关跟随「加速方式」：
                     //   系统代理 → 代理接管浏览器，hosts 让位；
@@ -104,7 +104,7 @@ namespace GhBooster
             catch (Exception ex)
             {
                 // P3：启动失败 → 状态机按 ProxyExited 回退（关系统代理/清 env），与看门狗保持一致
-                try { WebAccelEngine.Dispatch(WebAccelTransition.Transition(WebAccelState.SystemProxy, WebAccelInput.ProxyExited), _webEffects); } catch { }
+                try { WebAccelEngine.Dispatch(WebAccelTransition.Transition(CurrentWebState(), WebAccelInput.ProxyExited), _webEffects); } catch { }
                 _sw.On = false;
                 _lblState.Text = "启动失败";
                 _lblState.ForeColor = Theme.Bad;

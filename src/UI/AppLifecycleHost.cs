@@ -27,6 +27,9 @@ namespace GhBooster
             bool isRunning = _main.Proxy != null && _main.Proxy.Running;
             if (!shouldRun || isRunning) return;
 
+            // 幂等说明：OnProxyDied 会补发 ProxyExited，状态机（SystemProxy 状态下）也会做一次
+            // SetSystemProxyOff/EnvOff/Save。两次都安全；保留这里的直接清理是为了
+            // 在状态机之外也保证「断网前一定还原系统代理」。
             Util.Log("看门狗：代理已停止但系统代理仍开着，自动还原（避免整机断网）");
             SystemProxyService.Set(false, AppSettings.DefaultProxyPort);
             _main.Settings.ProxyEnabled = false;
