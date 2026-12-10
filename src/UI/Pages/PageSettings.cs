@@ -63,7 +63,6 @@ namespace GhBooster
             if (_hover) Theme.FillRound(g, new Rectangle(0, 1, Width, Height - 2), Theme.S(6), Theme.Alpha(Theme.Hover, 140));
 
             int pad = Theme.S(4);
-            int cy = Height / 2;
 
             // 勾选
             _rCheck = new Rectangle(pad, (Height - Theme.S(16)) / 2, Theme.S(16), Theme.S(16));
@@ -99,24 +98,25 @@ namespace GhBooster
                 _rDel = Mirror.Builtin ? Rectangle.Empty : _rDel;
             }
 
-            // 延迟条与数值（0–800ms 轴）
-            int valW = Theme.S(52);
-            int barW = Theme.S(84);
-            int barX = Width - Theme.S(76) - barW;
+            // 延迟条与数值（0–800ms 轴）：与名称同一行，不压住下面的前缀行
+            int valW = Theme.S(62);
+            int valX = Width - Theme.S(20) - valW;
+            int barW = Theme.S(80);
+            int barX = valX - Theme.S(16) - barW;
             Color lc = Theme.TextMute;
             string lat;
             if (Mirror.LatencyMs >= 0)
             {
                 lat = Mirror.LatencyMs + " ms";
-                lc = Mirror.LatencyMs < 200 ? Theme.Ok : (Mirror.LatencyMs < MaxMs * 0.85 ? Theme.Warn : Theme.Bad);
-                Chart.Latency(g, new Rectangle(barX, cy - Theme.S(6), barW, Theme.S(12)), Mirror.LatencyMs, MaxMs, lc);
+                lc = Mirror.LatencyMs >= MaxMs * 0.85 ? Theme.Bad : (Mirror.LatencyMs >= 400 ? Theme.Warn : Theme.TextDim);
+                Chart.Latency(g, new Rectangle(barX, Theme.S(4), barW, Theme.S(12)), Mirror.LatencyMs, MaxMs, lc);
             }
             else
             {
                 lat = Mirror.LastProbe != DateTime.MinValue ? "超时" : "—";
                 if (Mirror.LastProbe != DateTime.MinValue) lc = Theme.Bad;
             }
-            Ui.Text(g, lat, new Rectangle(Width - Theme.S(72), 0, valW, Height), lc, UiRole.MonoSmall, Ui.Right);
+            Ui.Text(g, lat, new Rectangle(valX, 0, valW, Theme.S(24)), lc, UiRole.MonoSmall, Ui.Right);
 
             // 名称 + 地址（两行都要给足行高，否则 g/y 的下缘会被切）
             Color nameC = Mirror.Enabled ? Theme.Text : Theme.TextMute;
@@ -296,7 +296,10 @@ namespace GhBooster
             Rectangle dom, ip, lat;
             Columns(w, out dom, out ip, out lat);
             Ui.Text(g, "节点 / 前缀", new Rectangle(dom.X, y, dom.Width, Theme.S(24)), Theme.TextMute, UiRole.Caption);
-            Ui.Text(g, "延迟 0–800 ms", new Rectangle(lat.X - Theme.S(4), y, lat.Width + Theme.S(8), Theme.S(24)), Theme.TextMute, UiRole.Caption);
+            // 刻度说明贴着数值列右端，和下面的"– / 12 ms"同一竖直轴
+            int hdrRight = w - Theme.S(40);
+            Ui.Text(g, "延迟 0–800 ms", new Rectangle(hdrRight - Theme.S(180), y, Theme.S(180), Theme.S(24)),
+                Theme.TextMute, UiRole.Caption, Ui.Right);
             Theme.Hair(g, Theme.S(24), y + Theme.S(24), w - Theme.S(24));
         }
 

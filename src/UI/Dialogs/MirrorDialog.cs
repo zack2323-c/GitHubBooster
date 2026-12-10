@@ -28,7 +28,7 @@ namespace GhBooster
 
             _name = Field("名称", 72);
             _prefix = Field("地址前缀", 160);
-            _note = Field("说明（可空）", 248);
+            _note = Field("说明（选填）", 248);
 
             _err = new Label();
             _err.ForeColor = Theme.Red;

@@ -477,8 +477,9 @@ namespace GhBooster
             }
 
             int cx = Width / 2;
-            int top = Theme.S(56);
-            if (top + Theme.S(120) > Height) top = Math.Max(Theme.S(8), (Height - Theme.S(120)) / 2);
+            // 空状态在剩余空间里居中，比贴顶更稳（下方留白不再显得头重脚轻）
+            int top = (Height - Theme.S(126)) / 2 - Theme.S(4);
+            if (top < Theme.S(16)) top = Theme.S(16);
 
             int iconBox = Theme.S(22);
             Icons.Draw(g, Icons.Kind.Download, new Rectangle(cx - iconBox / 2, top, iconBox, iconBox),

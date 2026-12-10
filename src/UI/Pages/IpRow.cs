@@ -68,8 +68,9 @@ namespace GhBooster
                 else if (ms < 0) { txt = "—"; }
                 else
                 {
+                    // 数值默认中性，只有真的慢才上色：颜色只承担"异常"信号
                     txt = ms + " ms";
-                    lc = ms < 200 ? Theme.Ok : (ms < PageIp.MaxMs * 0.85 ? Theme.Warn : Theme.Bad);
+                    lc = ms >= PageIp.MaxMs * 0.85 ? Theme.Bad : (ms >= 400 ? Theme.Warn : Theme.TextDim);
                 }
 
                 // 延迟条 + 数值（等宽，右对齐）

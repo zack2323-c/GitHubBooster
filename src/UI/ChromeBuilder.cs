@@ -31,11 +31,11 @@ namespace GhBooster
                 Graphics g = e.Graphics;
                 g.SmoothingMode = SmoothingMode.AntiAlias;
                 g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                Icons.BrandMark(g, Theme.R(20, 26, 32, 32));
+                Icons.Brand(g, Theme.R(20, 24, 36, 36));
 
-                Ui.Text(g, "GitHub 加速器", Theme.R(60, 23, SideWidth - 72, 22), Theme.Text, UiRole.Body,
+                Ui.Text(g, "GitHub 加速器", Theme.R(64, 23, SideWidth - 76, 22), Theme.Text, UiRole.Body,
                     TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
-                Ui.Text(g, "下载 · 克隆 · 网页加速", Theme.R(60, 45, SideWidth - 72, 16), Theme.TextMute, UiRole.Caption);
+                Ui.Text(g, "下载 · 克隆 · 网页加速", Theme.R(64, 45, SideWidth - 76, 16), Theme.TextMute, UiRole.Caption);
             };
             side.Controls.Add(brand);
 
@@ -59,12 +59,9 @@ namespace GhBooster
             side.Controls.Add(bottom);
 
             // ---------------- 导航 ----------------
+            // 与参考版一致：品牌区下面直接是菜单，不再加「工作区」小标题（少一层噪音）
             Panel nav = new Panel();
             nav.BackColor = Theme.Sidebar;
-            nav.Paint += delegate (object s, PaintEventArgs e)
-            {
-                Ui.Text(e.Graphics, "工作区", Theme.R(20, 12, SideWidth - 36, 16), Theme.TextMute, UiRole.Caption);
-            };
             side.Controls.Add(nav);
 
             NavItem navDownload = main.CreateNavEx("下载", "", 1);
@@ -75,7 +72,8 @@ namespace GhBooster
             NavItem navAbout = main.CreateNavEx("关于", "", 6);
             main.SetNavs(navDownload, navClone, navAccel, navSettings, navIp, navAbout);
 
-            NavItem[] items = new NavItem[] { navDownload, navClone, navAccel, navIp, navSettings, navAbout };
+            // 顺序照原版菜单：下载 / 克隆仓库 / 网页加速 / 设置 / IP 优选 / 关于
+            NavItem[] items = new NavItem[] { navDownload, navClone, navAccel, navSettings, navIp, navAbout };
             foreach (NavItem it in items) { it.Dock = DockStyle.None; nav.Controls.Add(it); }
 
             navDownload.Click += delegate { showPage(0); };
@@ -87,7 +85,7 @@ namespace GhBooster
 
             nav.Resize += delegate
             {
-                int y = Theme.S(36);
+                int y = Theme.S(8);
                 foreach (NavItem it in items)
                 {
                     it.Location = new Point(Theme.S(12), y);

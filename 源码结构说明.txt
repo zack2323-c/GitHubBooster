@@ -4,15 +4,17 @@ GitHub 加速器 — src 源码结构说明
 对应版本：v3.1.19
 目录：GitHub Booster Project\GitHubBooster\src
 共 68 个 .cs 文件（C# 7.3 / .NET Framework 4.x / WinForms；Roslyn 构建，旧机器回退 C# 5）
+总行数：15,518 行
+行数口径：文件总行数（Get-Content 计数，含空行/注释）；与复核报告里的非空行数字不是同一口径，不要直接对比。
 
 改造对照（P0–P6）：
 - P0：GHB_DATA_DIR / GHB_TEST_MODE（Core/Util.cs）、ILogSink（Core/LogSink.cs）、TestGuard、ApplyAutoStart TestMode 守卫
 - P1：tests/GitHubBooster.Tests/P1.Tests.cs（30 条 URL 矩阵、hosts/chunk/sidecar、截图基线）
-- P2：IClock/IHttpTransport/ISettingsStore/IIpResolver/IIpProbe/IHostsStore/IElevation/ISystemProxy/IEnvProxy（Core/Clock.cs、HttpTransport.cs、Services.cs），均已在生产接入
-- P3：WebAccelTransition（Core/WebAccel.cs，已接 ProxyConfirmed/ProxyExited）、DownloadJobState（转移表）、HostsPipeline、下载 Pipeline（DownloadPipeline/DownloadPaths/StreamDownloader/ChunkedDownloader）、页面 partial 拆分
+- P2：IClock/IHttpTransport/ISettingsStore/IIpResolver/IIpProbe/IHostsStore/IElevation/ISystemProxy/IEnvProxy（Core/Clock.cs、HttpTransport.cs、Services.cs），9/9 有生产调用点；SettingsStore 等仍有直调，未全量替换
+- P3：WebAccelTransition（Core/WebAccel.cs，已接 4/6：SelectIpDirect/SelectSystemProxy/ProxyConfirmed/ProxyExited；SwitchOn/SwitchOff 按设计不接）、DownloadJobState（转移表）、HostsPipeline、下载 Pipeline（DownloadPipeline/DownloadPaths/StreamDownloader/ChunkedDownloader）、页面 partial 拆分
 - P4：FakeMirrorServer + 下载/代理/hosts/代理所有权集成测试（tests/GitHubBooster.Tests/P4.Tests.cs）
-- P5：.github/workflows/ci.yml、nightly.yml、tests/RunCi.ps1、tests/RunAll.ps1、docs/覆盖率口径.md
-- P6：Roslyn C# 7.3（build.ps1 带回退）、本文件、Util.LogTask、HttpHint 410/504/5xx、死代码审计
+- P5：.github/workflows/ci.yml、nightly.yml、tests/RunCi.ps1、tests/RunAll.ps1、docs/覆盖率口径.md（CI 暂缓执行，脚本保留）
+- P6：Roslyn C# 7.3（build.ps1 带回退）、本文件、Util.LogTask、HttpHint 410/504/5xx、死代码审计（docs/死代码审计.md）
 
 --------------------------------------------------------------------
 一、入口与程序集
@@ -29,31 +31,32 @@ UI/MainForm.Nav.cs                              53 行
 UI/MainForm.Status.cs                           92 行
 UI/MainForm.Toast.cs                            42 行
 UI/MainForm.Hosts.cs                            27 行
-UI/Theme.cs                                   1083 行
-UI/ChromeBuilder.cs                            174 行
+UI/Theme.cs                                   1110 行
+UI/ChromeBuilder.cs                            172 行
 UI/HostsHost.cs                                592 行
 UI/ProxyHost.cs                                289 行
-UI/AppLifecycleHost.cs                         177 行
+UI/AppLifecycleHost.cs                         183 行
 UI/StatusHost.cs                                65 行
 UI/WheelScrollFilter.cs                         39 行
 Core/IconFactory.cs                            100 行
+（Core/IconFactory.cs 属 Core 目录，列在此处是因为它只服务于 UI 图标。）
 
 --------------------------------------------------------------------
 三、页面（partial 拆分）与行控件
 --------------------------------------------------------------------
-UI/Pages/PageDownload.cs                       500 行
+UI/Pages/PageDownload.cs                       501 行
 UI/Pages/PageDownload.Build.cs                 171 行
-UI/Pages/DownloadItemView.cs                   258 行
-UI/Pages/PageAccel.cs                          451 行
+UI/Pages/DownloadItemView.cs                   262 行
+UI/Pages/PageAccel.cs                          477 行
 UI/Pages/PageAccel.Build.cs                    140 行
-UI/Pages/PageAccel.Proxy.cs                    183 行
-UI/Pages/PageAccelWebEffects.cs                 90 行
+UI/Pages/PageAccel.Proxy.cs                    193 行
+UI/Pages/PageAccelWebEffects.cs                 91 行
 UI/Pages/PageIp.cs                             424 行
-UI/Pages/PageIp.Build.cs                       160 行
-UI/Pages/IpRow.cs                               86 行
-UI/Pages/PageSettings.cs                       640 行
+UI/Pages/PageIp.Build.cs                       161 行
+UI/Pages/IpRow.cs                               87 行
+UI/Pages/PageSettings.cs                       643 行
 UI/Pages/PageClone.cs                          363 行
-UI/Pages/PageAbout.cs                          242 行
+UI/Pages/PageAbout.cs                          249 行
 UI/Dialogs/ConfirmDialog.cs                     86 行
 UI/Dialogs/DialogChrome.cs                      46 行
 UI/Dialogs/MirrorDialog.cs                     150 行

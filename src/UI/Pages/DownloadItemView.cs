@@ -198,7 +198,11 @@ namespace GhBooster
             double prog = Job.Status == JobStatus.Completed ? 1 : Job.Progress;
             if (prog > 0)
             {
-                using (SolidBrush fb = new SolidBrush(sc))
+                // 进度轨只做"到哪了"的示意：完成/失败的饱和色留给左侧状态图标
+                Color barC = Job.Status == JobStatus.Completed ? Theme.Alpha(Theme.Ok, 150)
+                           : Job.Status == JobStatus.Failed ? Theme.Alpha(Theme.Bad, 140)
+                           : sc;
+                using (SolidBrush fb = new SolidBrush(barC))
                     g.FillRectangle(fb, new Rectangle(track.X, track.Y, Math.Max(Theme.S(2), (int)(track.Width * prog)), track.Height));
             }
 

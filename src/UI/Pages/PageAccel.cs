@@ -51,10 +51,17 @@ namespace GhBooster
             Stat(g, x + Theme.S(276), strip.Y, Theme.S(110), "累计流量", Util.HumanSize(bytes));
 
             // ---- 吞吐曲线 ----
-            int sparkW = Theme.S(150);
-            Rectangle sr = new Rectangle(strip.Right - sparkW - Theme.S(16), strip.Y + Theme.S(22), sparkW, Theme.S(21));
-            Ui.Text(g, "近 60 秒吞吐", new Rectangle(sr.X, strip.Y + Theme.S(5), sparkW, Theme.S(14)), Theme.TextMute, UiRole.Caption);
-            if (_spark.Count > 1) Chart.Spark(g, sr, _spark, Theme.Alpha(Theme.Accent, 200));
+            int sparkW = Theme.S(190);
+            Rectangle sr = new Rectangle(strip.Right - sparkW - Theme.S(16), strip.Y + Theme.S(24), sparkW, Theme.S(19));
+            string rate = _spark.Count > 0 ? Util.HumanSize((long)_spark[_spark.Count - 1]) + "/s" : null;
+            Ui.Text(g, "近 60 秒吞吐", new Rectangle(sr.X, strip.Y + Theme.S(5), sparkW - Theme.S(104), Theme.S(14)), Theme.TextMute, UiRole.Caption);
+            if (rate != null)
+                Ui.Text(g, rate, new Rectangle(sr.Right - Theme.S(104), strip.Y + Theme.S(5), Theme.S(104), Theme.S(14)), Theme.TextDim, UiRole.MonoSmall, Ui.Right);
+            if (_spark.Count > 1)
+            {
+                Theme.Hair(g, sr.X, sr.Bottom + Theme.S(1), sr.Width);
+                Chart.Spark(g, sr, _spark, Theme.Alpha(Theme.Accent, 190));
+            }
         }
 
         void Stat(Graphics g, int x, int y, int w, string label, string value)

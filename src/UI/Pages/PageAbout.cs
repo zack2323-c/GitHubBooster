@@ -36,7 +36,7 @@ namespace GhBooster
             logoBox.Paint += delegate (object s, PaintEventArgs e)
             {
                 e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-                Icons.BrandMark(e.Graphics, new Rectangle(0, 0, logoBox.Width, logoBox.Height));
+                Icons.Brand(e.Graphics, new Rectangle(0, 0, logoBox.Width, logoBox.Height));
             };
             _card.Controls.Add(logoBox);
             _logo = logoBox;
@@ -58,7 +58,7 @@ namespace GhBooster
 
             _elevateBtn = new FlatButton();
             _elevateBtn.Text = "以管理员重启";
-            _elevateBtn.Primary = true;
+            _elevateBtn.Ghost = true;
             _elevateBtn.Visible = !ElevationService.IsAdmin();
             _elevateBtn.Click += delegate { RestartAsAdmin(); };
             _info.Controls.Add(_elevateBtn);
@@ -92,7 +92,7 @@ namespace GhBooster
             for (int i = 0; i < _labels.Length; i++)
             {
                 if (i > 0) Theme.Hair(g, Theme.S(24), y, w - Theme.S(24));
-                Ui.Text(g, _labels[i], new Rectangle(Theme.S(24), y, labelW, rowH), Theme.TextMute, UiRole.Caption);
+                Ui.Text(g, _labels[i], new Rectangle(Theme.S(24), y, labelW, rowH), Theme.TextMute, UiRole.Small);
                 Ui.Text(g, _values[i] ?? "", new Rectangle(valueX, y, w - valueX - Theme.S(24), rowH),
                     Theme.TextDim, UiRole.Mono);
                 y += rowH;
@@ -104,7 +104,7 @@ namespace GhBooster
             if (_card == null) return;
             int cw = Math.Max(Theme.S(320), Width - Theme.S(Theme.Gutter * 2));
             _card.Bounds = new Rectangle(Theme.S(Theme.Gutter), Theme.S(ContentTop), cw, Theme.S(112));
-            _logo.Bounds = Theme.R(24, 26, 56, 56);
+            _logo.Bounds = Theme.R(24, 28, 56, 56);
 
             int infoTop = _card.Bottom + Theme.S(Theme.Gap);
             int h = Theme.S(56 + _labels.Length * 30 + 28);
@@ -113,12 +113,18 @@ namespace GhBooster
 
             int right = cw - Theme.S(Theme.CardPad);
             int by = Theme.S(16);
-            _elevateBtn.Width = Theme.S(112); _elevateBtn.Height = Theme.S(28);
+            // 文字按钮按字宽给宽，彼此只隔 8 栅格，视觉上间距一致
+            _elevateBtn.Width = GhostW(_elevateBtn.Text); _elevateBtn.Height = Theme.S(30);
             _elevateBtn.Location = new Point(right - _elevateBtn.Width, by);
-            _dataBtn.Width = Theme.S(80); _dataBtn.Height = Theme.S(28);
+            _dataBtn.Width = GhostW(_dataBtn.Text); _dataBtn.Height = Theme.S(30);
             _dataBtn.Location = new Point(_elevateBtn.Left - Theme.S(Theme.Tight) - _dataBtn.Width, by);
-            _logBtn.Width = Theme.S(80); _logBtn.Height = Theme.S(28);
+            _logBtn.Width = GhostW(_logBtn.Text); _logBtn.Height = Theme.S(30);
             _logBtn.Location = new Point(_dataBtn.Left - Theme.S(Theme.Tight) - _logBtn.Width, by);
+        }
+
+        static int GhostW(string s)
+        {
+            return Ui.Measure(s ?? "", UiRole.Body) + Theme.S(12);
         }
 
         /// <summary>
@@ -228,11 +234,11 @@ namespace GhBooster
                 if (m.Enabled) enabled++;
             }
 
-            _values[0] = "v" + Version + "  (" + BuildDate + ")";
-            _values[1] = FrameworkName() + "  ·  " + System.Environment.Version;
+            _values[0] = "v" + Version + " (" + BuildDate + ")";
+            _values[1] = FrameworkName() + " · " + System.Environment.Version;
             _values[2] = ElevationService.IsAdmin() ? "管理员" : "普通用户";
-            _values[3] = git == null ? "未检测到" : (ShortGit(gitVer) + "  ·  " + git);
-            _values[4] = total + " 个（启用 " + enabled + "）";
+            _values[3] = git == null ? "未检测到" : (ShortGit(gitVer) + " · " + git);
+            _values[4] = total + " 个 · 启用 " + enabled;
             _values[5] = _main.Settings.SaveDir;
             _values[6] = _main.Settings.CloneDir;
             _values[7] = Util.DataDir;
@@ -240,3 +246,4 @@ namespace GhBooster
         }
     }
 }
+

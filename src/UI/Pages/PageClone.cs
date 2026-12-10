@@ -227,9 +227,9 @@ namespace GhBooster
             int logTop = _gitLine.Bottom + Theme.S(Theme.Tight);
             _logWrap.Bounds = new Rectangle(Theme.S(Theme.Gutter), logTop, cw,
                 Math.Max(Theme.S(80), Height - logTop - Theme.S(Theme.CardPad)));
-            _log.Bounds = new Rectangle(Theme.S(14), Theme.S(12),
-                Math.Max(Theme.S(40), _logWrap.Width - Theme.S(28)),
-                Math.Max(Theme.S(20), _logWrap.Height - Theme.S(24)));
+            _log.Bounds = new Rectangle(Theme.S(16), Theme.S(14),
+                Math.Max(Theme.S(40), _logWrap.Width - Theme.S(32)),
+                Math.Max(Theme.S(20), _logWrap.Height - Theme.S(28)));
         }
 
         void PlaceOpt(Toggle t, int x, int y, int colW)

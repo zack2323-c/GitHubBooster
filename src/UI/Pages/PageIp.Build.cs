@@ -113,7 +113,8 @@ namespace GhBooster
                     return;
                 }
                 string msg = string.IsNullOrEmpty(_emptyText) ? EmptyHint : _emptyText;
-                Ui.Text(e.Graphics, msg, new Rectangle(Theme.S(16), Theme.S(24), _list.ClientSize.Width - Theme.S(32), Theme.S(60)),
+                int hintTop = Math.Max(Theme.S(20), (_list.ClientSize.Height - Theme.S(60)) / 2 - Theme.S(8));
+                Ui.Text(e.Graphics, msg, new Rectangle(Theme.S(16), hintTop, _list.ClientSize.Width - Theme.S(32), Theme.S(60)),
                     Theme.TextMute, UiRole.Small,
                     TextFormatFlags.HorizontalCenter | TextFormatFlags.Top | TextFormatFlags.NoPrefix | TextFormatFlags.WordBreak);
             };

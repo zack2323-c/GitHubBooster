@@ -5,7 +5,8 @@ using System.Windows.Forms;
 namespace GhBooster
 {
     /// <summary>
-    /// 软件内的深色确认框（无边框），用于"两个开关只能开一个"这类必须让用户选的情况。
+    /// 软件内的深色确认框（无边框），用于破坏性/互斥操作的二次确认：
+    /// 切换加速方式、开系统代理前清 hosts、修改网卡 DNS、删除镜像节点。
     /// </summary>
     public sealed class ConfirmDialog : Form
     {

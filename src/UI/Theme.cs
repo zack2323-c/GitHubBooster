@@ -329,7 +329,7 @@ namespace GhBooster
         {
             None, Download, Branch, Globe, Sliders, Target, Info,
             Check, Alert, Close, Folder, Refresh, Play, Pause, Trash,
-            ChevronDown, ArrowUpRight, Terminal, Copy, Shield, Link, Clock, Gauge
+            ChevronDown, ArrowUpRight, Terminal, Copy, Shield, Link, Clock, Gauge, Pin
         }
 
         public static void Draw(Graphics g, Kind kind, Rectangle box, Color color, float weight)
@@ -350,7 +350,20 @@ namespace GhBooster
             g.Restore(st);
         }
 
-        /// <summary>应用标识：圆角方块 + 单色下载箭头（不用位图，避免浅色底在暗色侧栏上突兀）</summary>
+        /// <summary>应用标识：优先用 assets 里的真图标（白底圆角 + 黑猫闪电），缺失时才画兜底方块。</summary>
+        public static void Brand(Graphics g, Rectangle box)
+        {
+            Image img = IconFactory.Logo();
+            if (img == null) { BrandMark(g, box); return; }
+            InterpolationMode old = g.InterpolationMode;
+            g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+            g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.DrawImage(img, box);
+            g.InterpolationMode = old;
+        }
+
+        /// <summary>兜底标识：圆角方块 + 单色下载箭头（真图标缺失时才用）</summary>
         public static void BrandMark(Graphics g, Rectangle box)
         {
             Theme.FillRound(g, box, Theme.S(9), Theme.Accent);
@@ -382,12 +395,10 @@ namespace GhBooster
                     g.DrawLine(p, 2, 8, 14, 8);
                     break;
                 case Kind.Sliders:
-                    g.DrawLine(p, 2.5f, 4.4f, 13.5f, 4.4f);
-                    g.DrawLine(p, 2.5f, 8f, 13.5f, 8f);
-                    g.DrawLine(p, 2.5f, 11.6f, 13.5f, 11.6f);
-                    Fill(g, c, 5.2f, 2.9f, 3f, 3f);
-                    Fill(g, c, 8.4f, 6.5f, 3f, 3f);
-                    Fill(g, c, 4.2f, 10.1f, 3f, 3f);
+                    // 三条轨道各带一个圆钮：线在圆钮两侧断开 1px，16px 下也能看出是"滑杆"而不是三横
+                    SliderRow(g, p, 4.2f, 5.6f);
+                    SliderRow(g, p, 8f, 10.4f);
+                    SliderRow(g, p, 11.8f, 7.4f);
                     break;
                 case Kind.Target:
                     g.DrawEllipse(p, 2.2f, 2.2f, 11.6f, 11.6f);
@@ -468,6 +479,11 @@ namespace GhBooster
                     g.DrawArc(p, 2.2f, 4.2f, 11.6f, 11.6f, 180, 180);
                     g.DrawLine(p, 8, 9.2f, 11.2f, 6.4f);
                     break;
+                case Kind.Pin:
+                    g.DrawEllipse(p, 3.7f, 1.8f, 8.6f, 8.6f);
+                    g.DrawLines(p, new PointF[] { new PointF(5f, 9.2f), new PointF(8f, 14.2f), new PointF(11f, 9.2f) });
+                    Fill(g, c, 7.1f, 5.2f, 1.8f, 1.8f);
+                    break;
             }
         }
 
@@ -475,6 +491,16 @@ namespace GhBooster
         {
             g.SmoothingMode = SmoothingMode.AntiAlias;
             using (SolidBrush b = new SolidBrush(c)) g.FillEllipse(b, x, y, w, h);
+        }
+
+        /// <summary>滑杆的一行：轨道 + 断口 + 圆钮。</summary>
+        static void SliderRow(Graphics g, Pen p, float y, float knobX)
+        {
+            const float r = 2f;      // 圆钮半径
+            const float gap = 3f;    // 断口半宽
+            g.DrawLine(p, 2.4f, y, knobX - gap, y);
+            g.DrawLine(p, knobX + gap, y, 13.6f, y);
+            Fill(g, p.Color, knobX - r, y - r, r * 2, r * 2);
         }
     }
 
@@ -489,10 +515,11 @@ namespace GhBooster
             int y = r.Y + r.Height / 2;
             using (Pen tick = new Pen(Theme.Line, 1f))
             {
+                // 刻度只画在轨道高度内：填充条经过时会被盖住，不切断条形
                 foreach (int f in new int[] { 25, 50 })
                 {
                     int x = r.X + (int)(r.Width * f / 100.0);
-                    g.DrawLine(tick, x, y - Theme.S(5), x, y + Theme.S(5));
+                    g.DrawLine(tick, x, y - track / 2, x, y + track / 2);
                 }
             }
             Theme.FillRound(g, new Rectangle(r.X, y - track / 2, r.Width, track), track / 2, Theme.Hover);
@@ -778,7 +805,7 @@ namespace GhBooster
         static readonly Icons.Kind[] Map =
         {
             Icons.Kind.Download, Icons.Kind.Branch, Icons.Kind.Globe,
-            Icons.Kind.Sliders, Icons.Kind.Target, Icons.Kind.Info
+            Icons.Kind.Sliders, Icons.Kind.Pin, Icons.Kind.Info
         };
 
         protected override void OnPaint(PaintEventArgs e)
