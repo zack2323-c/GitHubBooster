@@ -1,0 +1,123 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Net;
+using System.Net.Http;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace GhBooster
+{
+    /// <summary>P3-6：单流下载（从 DownloadEngine 拆分，行为不变）。</summary>
+    internal sealed class StreamDownloader
+    {
+        readonly DownloadEngine _engine;
+        public StreamDownloader(DownloadEngine engine) { _engine = engine; }
+
+        public async Task RunAsync(DownloadJob job, List<Endpoint> eps, CancellationToken ct)
+        {
+            string partPath = job.SavePath + ".part";
+            List<string> errs = new List<string>();
+            foreach (Endpoint e in eps)
+            {
+                long resumeFrom = 0;
+                try
+                {
+                    // 续传前必须确认断点可信（.ghdl 存在且 URL 一致）。
+                    // 否则「来路不明的 .part」会被当作续传起点，拼出长度正确但内容错误的文件。
+                    if (DownloadEngine.CanTrustResume(job.SavePath, job.NormalizedUrl) && File.Exists(partPath))
+                        resumeFrom = new FileInfo(partPath).Length;
+                    else if (File.Exists(partPath))
+                        Util.Log("单流：.part 残片不可信（无 .ghdl 或 URL 不符），从头下载");
+
+                    using (HttpRequestMessage req = DownloadEngine.BuildGetRequest(e.Cand.Url, resumeFrom > 0 ? resumeFrom : -1, -1))
+                    {
+                        using (HttpResponseMessage resp = await HttpTransport.Client.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false))
+                        {
+                            DownloadEngine.EnsureSuccess(resp, e.Cand.Source);
+
+                            // 【P4 修复】单流也要校验 Content-Range 起点：
+                            // 有些镜像返回 206 但起点不对，写入会得到"长度对、内容错"的文件。
+                            if (resp.StatusCode == HttpStatusCode.PartialContent)
+                            {
+                                System.Net.Http.Headers.ContentRangeHeaderValue cr = resp.Content.Headers.ContentRange;
+                                if (cr != null && cr.HasRange &&
+                                    (!cr.From.HasValue || cr.From.Value != resumeFrom))
+                                {
+                                    throw new Exception("Content-Range 起点不符（期望 " + resumeFrom +
+                                        "，实际 " + (cr.From.HasValue ? cr.From.Value.ToString() : "无") + "）");
+                                }
+                            }
+                            if (job.TotalBytes <= 0 && resp.Content.Headers.ContentLength.HasValue)
+                                job.TotalBytes = resp.Content.Headers.ContentLength.Value;
+                            job.PrimarySource = e.Cand.Source;
+                            job.Message = "单线下载（" + e.Cand.Source + "）";
+                            FileMode mode = resumeFrom > 0 && resp.StatusCode == HttpStatusCode.PartialContent
+                                ? FileMode.Append : FileMode.Create;
+                            if (mode == FileMode.Create) { resumeFrom = 0; job.DoneBytes = 0; }
+                            DownloadJobState.Downloading(job, null);
+
+                            // 【P1-04】单流也写 .ghdl，否则暂停/继续时断点不可信，
+                            // ResumeOrUnique 会另起一个 (2).part，文件越堆越多。
+                            string sidecarPath = job.SavePath + ".ghdl";
+                            DownloadEngine.SaveStreamSidecar(sidecarPath, job.NormalizedUrl, job.TotalBytes, job.DoneBytes);
+
+                            using (Stream s = await resp.Content.ReadAsStreamAsync().ConfigureAwait(false))
+                            // FileShare 必须是 ReadWrite：如果同一个文件还有别的任务/句柄在用，
+                            // 用 FileShare.Read 会直接抛"对路径的访问被拒绝"。
+                            using (FileStream fs = new FileStream(partPath, mode, FileAccess.Write, FileShare.ReadWrite, 1 << 20))
+                            {
+                                byte[] buf = new byte[1 << 20];
+                                Stopwatch sw = Stopwatch.StartNew();
+                                long window = 0;
+                                while (true)
+                                {
+                                    // 单流也要有"读取停顿超时"：
+                                    // 坏链路会把连接挂住，ReadAsync 既不返回数据也不报错，
+                                    // 用户看到的就是"0 字节卡好几分钟"。超时就抛出去换下一条线路。
+                                    Task<int> readTask = s.ReadAsync(buf, 0, buf.Length, ct);
+                                    Task doneTask = await Task.WhenAny(readTask, Task.Delay(25000, ct)).ConfigureAwait(false);
+                                    if (doneTask != readTask)
+                                    {
+                                        // 超时：不等待这个已经挂住的读操作，直接放弃当前线路
+                                        throw new TimeoutException("单流超过 25 秒没有收到数据");
+                                    }
+                                    int n = readTask.Result;
+                                    if (n <= 0) break;
+                                    await fs.WriteAsync(buf, 0, n, ct).ConfigureAwait(false);
+                                    job.DoneBytes += n;
+                                    window += n;
+                                    if (sw.ElapsedMilliseconds >= 400)
+                                    {
+                                        job.SpeedBps = window * 1000.0 / sw.ElapsedMilliseconds;
+                                        window = 0; sw.Restart();
+                                        // 进度条要用：单流以前从不更新 Progress，UI 一直显示 0%
+                                        if (job.TotalBytes > 0)
+                                            job.Progress = Math.Max(0, Math.Min(1.0, (double)job.DoneBytes / job.TotalBytes));
+                                        // 【P1-04】同时更新 sidecar 里的已完成字节，
+                                        // 这样暂停/继续时能准确知道续传起点
+                                        DownloadEngine.SaveStreamSidecar(sidecarPath, job.NormalizedUrl, job.TotalBytes, job.DoneBytes);
+                                        _engine.Report(job);
+                                    }
+                                }
+                                fs.Flush();
+                            }
+                        }
+                    }
+                    _engine.FinalizeFile(job, partPath);
+                    DownloadFeedback.MarkMirror(e.Cand.Source, true);
+                    return;
+                }
+                catch (OperationCanceledException) { throw; }
+                catch (Exception ex)
+                {
+                    errs.Add(e.Cand.Source + " → " + ex.Message);
+                    Util.Log("单流下载失败 {0}: {1}", e.Cand.Source, ex.Message);
+                    DownloadFeedback.MarkMirror(e.Cand.Source, false);
+                }
+            }
+            _engine.Fail(job, "下载失败：" + DownloadFeedback.SummarizeFailures(errs));
+        }
+    }
+}
