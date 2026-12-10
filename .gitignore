@@ -1,0 +1,24 @@
+# ---- 源码子项目 ----
+*.exe
+*.pdb
+*.dll
+bin/
+obj/
+
+# 本地 PKI 私钥：绝不能进版本库
+pki/out/
+
+# 已从仓库移除，仅本地保留，防止 git add -A 时被重新带入
+pki/
+assets/make_icons.py
+assets/修复网络.cmd
+
+data/
+*.log
+*.tmp
+
+Thumbs.db
+desktop.ini
+
+# 本地测试临时产物（禁止手跑旧 exe）
+tests/out/

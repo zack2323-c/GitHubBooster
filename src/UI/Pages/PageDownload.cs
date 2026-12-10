@@ -1,0 +1,501 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.IO;
+using System.Threading;
+using System.Windows.Forms;
+
+namespace GhBooster
+{
+    /// <summary>
+    /// 下载任务行。
+    /// 视觉结构从上到下：状态图标 + 文件名 + 操作图标 → 吞吐数据 → 进度轨 → 线路信息 + 速度曲线。
+    /// 所有数字走等宽字体，横向能对上；操作按钮只画图标，不描边。
+    /// </summary>
+
+    public sealed partial class PageDownload : PageBase
+    {
+        readonly MainForm _main;
+        WheelScrollFilter _wheel;
+        FlatTextBox _input;
+        FlatTextBox _dirBox;
+        FlatButton _btnDownload, _btnDir, _btnPaste;
+        Segmented _seg;
+        FlatButton _btnConn;
+
+        public void RefreshModeHint(int mode)
+        {
+            int mirrors = _main.Settings.DownloadMirrors().Count;
+            int conns = _main.Settings.Connections;
+            if (mode == 1)
+                Subtitle = "IP 加速 · hosts 优选 IP 直连，单路连接（并发锁定 1）";
+            else if (mode == 2)
+                Subtitle = "镜像加速 · " + conns + " 路分片全部走镜像前缀，不建立 github.com 直连";
+            else
+                Subtitle = "自动 · 握手 " + mirrors + " 个镜像取最快线路，" + conns + " 路分片，其余留作故障切换";
+            Invalidate();
+        }
+
+        Panel _card;
+        Panel _list;
+        DropZone _empty;
+        System.Windows.Forms.Timer _timer;
+        int _listOffset;
+        int _listContentH;
+        readonly List<DownloadItemView> _items = new List<DownloadItemView>();
+        public readonly List<DownloadJob> Jobs = new List<DownloadJob>();
+
+
+        /// <summary>行内布局：两列固定、主按钮贴右，宽度变化时只拉伸输入框。</summary>
+
+        void DoLayout()
+        {
+            if (_list == null) return;
+            int cw = Math.Max(Theme.S(320), Width - Theme.S(Theme.Gutter * 2));
+            _card.Bounds = new Rectangle(Theme.S(Theme.Gutter), Theme.S(ContentTop), cw, Theme.S(184));
+            LayoutCard();
+
+            int listTop = _card.Bottom + Theme.S(Theme.Gap);
+            _list.Location = new Point(Theme.S(Theme.Gutter), listTop);
+            _list.Size = new Size(cw, Math.Max(Theme.S(80), Height - listTop - Theme.S(Theme.CardPad)));
+            _empty.Bounds = new Rectangle(Theme.S(Theme.Gutter), listTop, cw,
+                Math.Max(Theme.S(60), Height - listTop - Theme.S(Theme.CardPad)));
+            if (_items.Count == 0) { _list.Visible = false; _empty.Visible = true; }
+            RelayoutList();
+            foreach (Control c in Controls) { c.Invalidate(); }
+        }
+
+        // ---- 下载列表：内容超出才滚，滚轮处理，但不显示滚动条 ----
+        int ListScrollMax()
+        {
+            return Math.Max(0, _listContentH - _list.ClientSize.Height);
+        }
+
+        bool ScrollList(int delta)
+        {
+            int max = ListScrollMax();
+            if (max <= 0) { _listOffset = 0; return false; }
+            int next = _listOffset + delta;
+            if (next < 0) next = 0;
+            if (next > max) next = max;
+            if (next == _listOffset) return false;
+            _listOffset = next;
+            RelayoutList();
+            return true;
+        }
+
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            if (_wheel == null) _wheel = new WheelScrollFilter(this, _list, delegate { return _list != null && ListScrollMax() > 0; }, ScrollList);
+            Application.AddMessageFilter(_wheel);
+        }
+
+        protected override void OnHandleDestroyed(EventArgs e)
+        {
+            if (_wheel != null) Application.RemoveMessageFilter(_wheel);
+            base.OnHandleDestroyed(e);
+        }
+
+        public void FocusInput()
+        {
+            _input.Box.Focus();
+            _input.Box.SelectAll();
+            try
+            {
+                string s = Clipboard.GetText();
+                if (!string.IsNullOrEmpty(s) && s.StartsWith("http") && _input.Text.Length == 0)
+                    _input.Text = s.Trim();
+            }
+            catch { }
+        }
+
+        public bool HasInput() { return _input.Text.Trim().Length > 0; }
+
+        void SaveDirPref(string dir)
+        {
+            dir = (dir ?? "").Trim();
+            if (dir.Length == 0 || !System.IO.Directory.Exists(dir)) return;
+            if (dir == _main.Settings.SaveDir) return;
+            _main.Settings.SaveDir = dir;
+            SettingsService.Save(_main.Settings);
+            _main.Toast("下载目录已记住：" + dir);
+        }
+
+        public void SetUrl(string url) { _input.Text = (url ?? "").Trim(); }
+
+        static int ModeToIndex(int mode)
+        {
+            if (mode == 1) return 2;
+            if (mode == 2) return 1;
+            return 0;
+        }
+
+        static int IndexToMode(int index)
+        {
+            if (index == 2) return 1;
+            if (index == 1) return 2;
+            return 0;
+        }
+
+        /// <summary>切换下载加速线路（0 自动 / 1 IP / 2 镜像）。</summary>
+        void SetLineMode(int index)
+        {
+            int mode = IndexToMode(index);
+            _main.Settings.DownloadLineMode = mode;
+            SettingsService.Save(_main.Settings);
+            _main.OnLineModeChanged();
+            RefreshModeHint(mode);
+            RefreshModeButtons();
+            if (mode == 1)
+                _main.Toast("IP 加速只走单路直连：并发已锁定为 1");
+        }
+
+        void RefreshModeButtons()
+        {
+            int m = _main.Settings.DownloadLineMode;
+            if (_seg != null)
+            {
+                _seg.Selected = ModeToIndex(m);
+                _seg.Invalidate();
+            }
+            if (_btnConn != null)
+            {
+                _btnConn.Enabled = m != 1;
+                _btnConn.Text = m == 1 ? "1 路" : _main.Settings.Connections + " 路";
+                _btnConn.Invalidate();
+            }
+            if (_empty != null) _empty.SetStats(_main.Settings.DownloadMirrors().Count, m == 1 ? 1 : _main.Settings.Connections);
+        }
+
+        /// <summary>并发连接数选择菜单（原设置页的那个，现在归下载页）。</summary>
+        void ShowConnMenu()
+        {
+            if (_main.Settings.DownloadLineMode == 1)
+            {
+                _main.Toast("IP 加速只走单路直连，并发固定为 1");
+                return;
+            }
+            ContextMenuStrip m = new ContextMenuStrip();
+            m.Renderer = new DarkMenuRenderer();
+            m.BackColor = Theme.Card;
+            m.ForeColor = Theme.Text;
+            m.ShowImageMargin = false;
+            m.Font = Theme.F(10f);
+            foreach (int n in new[] { 4, 5, 8, 12, 16, 24, 32, 48, 64 })
+            {
+                int v = n;
+                ToolStripMenuItem it = new ToolStripMenuItem(n + " 路" + (n == 5 ? "（默认）" : ""));
+                it.ForeColor = Theme.Text;
+                it.Click += delegate
+                {
+                    _main.Settings.Connections = v;
+                    SettingsService.Save(_main.Settings);
+                    RefreshModeButtons();
+                    RefreshModeHint(_main.Settings.DownloadLineMode);
+                    _main.Toast("并发分片数已设为 " + v);
+                };
+                m.Items.Add(it);
+            }
+            m.Show(_btnConn, new Point(0, _btnConn.Height + Theme.S(4)));
+        }
+
+        public void StartDownload()
+        {
+            string url = _input.Text.Trim();
+            if (string.IsNullOrEmpty(url)) { _main.Toast("请先粘贴 GitHub 链接"); return; }
+            ResolvedUrl r = Resolver.Parse(url, _main.Settings.DownloadMirrors());
+
+            // ---- Gist：Resolver 已经把 Normalized 设成归档地址（<gist>/download），
+            //      这里直接用第一次解析结果。以前再拼一次 /download 会变成
+            //      /download/download，必然 404。
+            if (r.Kind == UrlKind.Gist)
+            {
+                if (r.Candidates.Count > 0) { AddJob(url, r); return; }
+                _main.Toast("无法解析这个 Gist 链接（需要 gist.githubusercontent.com 格式）");
+                return;
+            }
+
+            if (r.Kind == UrlKind.RepoPage)
+            {
+                // 【P1-01】仓库页 → 下载 zip。
+                //
+                // 修复前用的是 /archive/refs/heads/HEAD.zip —— 实测 404，
+                // 因为 HEAD 不是真实分支名。GitHub 支持的是 /archive/HEAD.zip，
+                // 它会自动使用仓库的默认分支。
+                string zip = r.Normalized.TrimEnd('/') + "/archive/HEAD.zip";
+                ResolvedUrl z = Resolver.Parse(zip, _main.Settings.DownloadMirrors());
+                if (z.FileName.IndexOf(".zip", StringComparison.OrdinalIgnoreCase) < 0)
+                    z.FileName = (string.IsNullOrEmpty(r.Repo) ? "repo" : r.Repo) + ".zip";
+                AddJob(url, z);
+                return;
+            }
+
+            if (r.Candidates.Count == 0) { _main.Toast("无法识别的链接"); return; }
+            AddJob(url, r);
+        }
+
+        void AddJob(string originalUrl, ResolvedUrl r)
+        {
+            DownloadJob job = new DownloadJob();
+            job.InputUrl = originalUrl;
+            job.NormalizedUrl = r.Normalized;
+            job.Resolved = r;   // 【P1-02】保存解析结果，RunJob/重试都用它
+            job.FileName = Util.SafeFileName(string.IsNullOrEmpty(r.FileName) ? "download" : r.FileName);
+            job.Cts = new CancellationTokenSource();
+            Jobs.Add(job);
+
+            DownloadItemView item = new DownloadItemView(job);
+            item.RetryRequested += delegate { Retry(item); };
+            item.ContinueRequested += delegate { ContinueJob(item); };
+            item.RemoveRequested += delegate
+            {
+                // × = 彻底清理：先从列表移除（界面立刻有反馈），
+                // 再在后台删文件——删除要重试、要等句柄释放，放 UI 线程会卡界面。
+                Jobs.Remove(job);
+                _items.Remove(item);
+                _list.Controls.Remove(item);
+                item.Dispose();
+                RelayoutList();
+
+                DownloadJob target = job;
+                System.Threading.Tasks.Task.Run(delegate { DeleteJobFiles(target); });
+            };
+            _items.Add(item);
+            _list.Controls.Add(item);
+            RelayoutList();
+
+            _input.Text = "";
+            RunJob(job);
+        }
+
+        void RunJob(DownloadJob job)
+        {
+            DownloadEngine eng = new DownloadEngine();
+            eng.OnUpdate = delegate (DownloadJob j)
+            {
+                try { BeginInvoke(new Action(delegate { RefreshItems(); })); } catch { }
+            };
+
+            // 【P1-02】优先使用创建任务时保存的解析结果。
+            // 重新 Parse(job.InputUrl) 会把"仓库页"再次解析成 RepoPage（HTML），
+            // 而任务实际要下的是 archive zip —— 重解析等于把 P1-01 的修正丢掉了。
+            ResolvedUrl r = job.Resolved ?? Resolver.Parse(job.InputUrl, _main.Settings.DownloadMirrors());
+            if (job.Resolved == null) job.Resolved = r;
+
+            string dir = _dirBox.Text.Trim();
+            if (dir.Length == 0 || !System.IO.Directory.Exists(dir)) dir = _main.Settings.SaveDir;
+            int conns = _main.Settings.Connections;
+            DownloadMode mode = (DownloadMode)Math.Max(0, Math.Min(2, _main.Settings.DownloadLineMode));
+            // 规格：IP 加速模式强制单连接（镜像才允许并发分摊）
+            if (mode == DownloadMode.IpOnly) conns = 1;
+            job.Cts = new CancellationTokenSource();
+            CancellationToken ct = job.Cts.Token;
+            System.Threading.Tasks.Task.Run(async delegate
+            {
+                await eng.RunAsync(job, r, dir, conns, mode, ct).ConfigureAwait(false);
+                try { BeginInvoke(new Action(delegate { RefreshItems(); })); } catch { }
+            });
+        }
+
+        /// <summary>
+        /// 删除任务相关的磁盘文件：临时文件 + 已下载的成品。
+        /// 由「×」按钮调用（用户明确要"从列表移除并删掉文件"）。
+        /// </summary>
+        void DeleteJobFiles(DownloadJob job)
+        {
+            if (job == null) return;
+
+            if (job.IsActive)
+            {
+                job.CancelAndDelete = true;
+                // 【P1-10】给引擎一点时间真正退出，否则它可能刚好在 FinalizeFile，
+                // 文件删掉之后又被它 move 回来（"已删除的文件复活"）。
+                job.Cancelled = true;
+                try { if (job.Cts != null) job.Cts.Cancel(); } catch { }
+                System.Threading.Thread.Sleep(250);
+            }
+
+            List<string> gone = new List<string>();
+            List<string> targets = new List<string>();
+            if (!string.IsNullOrEmpty(job.SavePath))
+            {
+                targets.Add(job.SavePath + ".part");
+                targets.Add(job.SavePath + ".ghdl");
+                targets.Add(job.SavePath);
+            }
+
+            foreach (string p in targets)
+            {
+                bool existed = File.Exists(p);
+                string delErr;
+                if (!Util.DeleteWithRetry(p, out delErr))
+                {
+                    if (!string.IsNullOrEmpty(delErr)) Util.Log("删除文件失败: " + p + " — " + delErr);
+                    continue;
+                }
+                if (existed) { gone.Add(Path.GetFileName(p)); Util.Log("删除任务文件：" + p); }
+            }
+
+            if (gone.Count > 0) ToastUi("已删除 " + string.Join("、", gone.ToArray()));
+            else ToastUi("已从列表移除");
+        }
+
+        /// <summary>从任意线程安全地弹提示（Toast 会碰控件，必须回 UI 线程）</summary>
+        void ToastUi(string msg)
+        {
+            try
+            {
+                if (IsHandleCreated && InvokeRequired) BeginInvoke(new Action(delegate { _main.Toast(msg); }));
+                else _main.Toast(msg);
+            }
+            catch { }
+        }
+
+        /// <summary>暂停后继续：重新跑一次引擎，断点会被 ResumeOrUnique 认出来并续传</summary>
+        void ContinueJob(DownloadItemView item)
+        {
+            DownloadJob job = item.Job;
+            job.PauseRequested = false;
+            job.CancelAndDelete = false;
+            job.Error = "";
+            DownloadJobState.Queued(job, null);
+            job.Message = "继续下载…";
+            job.Cts = new CancellationTokenSource();
+            RunJob(job);
+        }
+
+        void Retry(DownloadItemView item)
+        {
+            DownloadJob old = item.Job;
+            // 先让旧引擎停下，但不在 UI 线程上等它——
+            // 这里只取消，真正的"等句柄释放"由新引擎的 CanWrite/换名逻辑兜底。
+            try { if (old.Cts != null) old.Cts.Cancel(); } catch { }
+            old.PauseRequested = false;
+            old.CancelAndDelete = false;
+
+            DownloadJob job = new DownloadJob();
+            job.InputUrl = old.InputUrl;
+            job.NormalizedUrl = old.NormalizedUrl;
+            job.FileName = old.FileName;
+            job.SavePath = old.SavePath;
+            job.Cts = new CancellationTokenSource();
+            Jobs.Remove(old);
+            Jobs.Add(job);
+            item.Job = job;
+            RunJob(job);
+        }
+
+        void RelayoutList()
+        {
+            if (_list == null) return;
+            int y = 0;
+            for (int i = _items.Count - 1; i >= 0; i--)
+            {
+                DownloadItemView it = _items[i];
+                it.Width = _list.ClientSize.Width - Theme.S(2);
+                it.Left = 0;
+                it.Top = y;
+                y += it.Height + Theme.S(Theme.Tight);
+            }
+            _listContentH = y;
+            int max = ListScrollMax();
+            if (max <= 0) _listOffset = 0;
+            else if (_listOffset > max) _listOffset = max;
+
+            if (_listOffset > 0)
+                foreach (DownloadItemView it in _items) it.Top -= _listOffset;
+
+            _empty.Visible = _items.Count == 0;
+            _list.Visible = _items.Count > 0;
+        }
+
+        void RefreshItems()
+        {
+            foreach (DownloadItemView it in _items) it.Refresh2();
+        }
+
+        protected override void OnResize(EventArgs eventargs)
+        {
+            base.OnResize(eventargs);
+            DoLayout();
+            RelayoutList();
+        }
+    }
+
+    /// <summary>
+    /// 下载页空状态：拖入链接即可开始。
+    /// 不画虚线框（视觉噪音），只用居中的图标 + 三类支持的链接 + 一行运行参数。
+    /// </summary>
+    public sealed class DropZone : Control
+    {
+        public Action<string> Dropped;
+        bool _hot;
+        int _mirrors = 13, _conns = 5;
+
+        public DropZone()
+        {
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer |
+                     ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+            BackColor = Theme.Bg;
+            AllowDrop = true;
+            TabStop = false;
+
+            DragEnter += delegate (object s, DragEventArgs e)
+            {
+                if (e.Data.GetDataPresent(DataFormats.Text))
+                {
+                    e.Effect = DragDropEffects.Copy;
+                    _hot = true;
+                    Invalidate();
+                }
+            };
+            DragLeave += delegate { _hot = false; Invalidate(); };
+            DragDrop += delegate (object s, DragEventArgs e)
+            {
+                _hot = false;
+                Invalidate();
+                if (Dropped != null) Dropped((string)e.Data.GetData(DataFormats.Text));
+            };
+        }
+
+        public void SetStats(int mirrors, int conns)
+        {
+            _mirrors = mirrors;
+            _conns = conns;
+            Invalidate();
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            g.Clear(Theme.Bg);
+            if (_hot)
+            {
+                Theme.FillRound(g, new Rectangle(0, 0, Width, Height), Theme.S(10), Theme.Alpha(Theme.Accent, 18));
+            }
+
+            int cx = Width / 2;
+            // 空状态在剩余空间里居中，比贴顶更稳（下方留白不再显得头重脚轻）
+            int top = (Height - Theme.S(126)) / 2 - Theme.S(4);
+            if (top < Theme.S(16)) top = Theme.S(16);
+
+            int iconBox = Theme.S(22);
+            Icons.Draw(g, Icons.Kind.Download, new Rectangle(cx - iconBox / 2, top, iconBox, iconBox),
+                _hot ? Theme.Accent : Theme.TextMute, Theme.SF(1.5f));
+
+            Ui.Text(g, _hot ? "松开鼠标开始下载" : "拖入链接开始下载",
+                new Rectangle(Theme.S(24), top + Theme.S(36), Width - Theme.S(48), Theme.S(24)),
+                _hot ? Theme.Text : Theme.TextDim, UiRole.H2, Ui.Center);
+
+            Ui.Text(g, "release 资源 · /archive 压缩包 · 仓库主页（自动打包默认分支）",
+                new Rectangle(Theme.S(24), top + Theme.S(64), Width - Theme.S(48), Theme.S(18)),
+                Theme.TextMute, UiRole.Small, Ui.Center);
+
+            string stats = _mirrors + " 个镜像  ·  " + _conns + " 路分片  ·  .ghdl 断点续传";
+            Ui.Text(g, stats, new Rectangle(Theme.S(24), top + Theme.S(88), Width - Theme.S(48), Theme.S(18)),
+                Theme.TextMute, UiRole.MonoSmall, Ui.Center);
+        }
+    }
+}

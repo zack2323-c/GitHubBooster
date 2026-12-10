@@ -1,0 +1,49 @@
+name: Nightly Smoke
+
+# P5：每夜真实网络 smoke（允许失败，只记录趋势）。
+on:
+  schedule:
+    - cron: '0 18 * * *'   # 每天 18:00 UTC = 02:00 北京时间
+  workflow_dispatch:
+
+jobs:
+  smoke:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    continue-on-error: true   # 真实网络不稳定，失败不阻塞
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build
+        shell: powershell
+        run: |
+          cd build
+          .\build.ps1
+
+      - name: Real-network smoke (proxy + curl github)
+        shell: powershell
+        run: |
+          # 便携副本 + --proxy 模式：只验证本地代理能起来并转发 GitHub 请求
+          $work = Join-Path $env:TEMP ('ghb_smoke_' + [Guid]::NewGuid().ToString('N').Substring(0, 6))
+          New-Item -ItemType Directory -Force -Path $work | Out-Null
+          Copy-Item '编译产物\GitHubBooster.exe' (Join-Path $work 'ghb.exe')
+          Set-Content (Join-Path $work 'portable.txt') 'portable' -Encoding ASCII
+          New-Item -ItemType Directory -Force -Path (Join-Path $work 'data') | Out-Null
+
+          $port = 18899
+          $p = Start-Process -FilePath (Join-Path $work 'ghb.exe') -ArgumentList '--proxy', $port -PassThru
+          Start-Sleep -Seconds 3
+          try {
+            $code = & curl.exe -s -o NUL -w '%{http_code}' --proxy "http://127.0.0.1:$port" --noproxy '' --max-time 25 https://github.com/
+            Write-Output "HTTP $code"
+            if ($code -ne '200') { exit 1 }
+          } finally {
+            try { Stop-Process -Id $p.Id -Force } catch { }
+          }
+
+      - name: Trend log
+        if: always()
+        run: |
+          echo "smoke run at $(date -u) — result recorded in Actions history"
