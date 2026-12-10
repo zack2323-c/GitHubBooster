@@ -15,7 +15,7 @@ namespace GhBooster
 
         public static readonly string Version =
             typeof(PageAbout).Assembly.GetName().Version.ToString(3);
-        public const string BuildDate = "2026-11-20";
+        public const string BuildDate = "2026-12-10";
 
         readonly string[] _labels = { "版本", "运行框架", "权限", "Git", "镜像节点", "下载目录", "克隆目录", "配置文件" };
         string[] _values = new string[8];
