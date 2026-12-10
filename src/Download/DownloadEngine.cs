@@ -420,7 +420,7 @@ namespace GhBooster
 
                     using (HttpRequestMessage req = BuildGetRequest(e.Cand.Url, resumeFrom > 0 ? resumeFrom : -1, -1))
                     {
-                        using (HttpResponseMessage resp = await HttpEngine.Client.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false))
+                        using (HttpResponseMessage resp = await HttpTransport.Client.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false))
                         {
                             EnsureSuccess(resp, e.Cand.Source);
 
@@ -832,7 +832,7 @@ namespace GhBooster
             {
                 req.Headers.Range = new RangeHeaderValue(start, start + len - 1);
                 req.Headers.TryAddWithoutValidation("Accept-Encoding", "identity");
-                using (HttpResponseMessage resp = await HttpEngine.Client.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false))
+                using (HttpResponseMessage resp = await HttpTransport.Client.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false))
                 {
                     if (resp.StatusCode == (HttpStatusCode)429)
                         throw new RateLimitException();

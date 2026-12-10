@@ -118,10 +118,10 @@ namespace GhBooster
             }
             Ui.Text(g, lat, new Rectangle(Width - Theme.S(72), 0, valW, Height), lc, UiRole.MonoSmall, Ui.Right);
 
-            // 名称 + 地址
+            // 名称 + 地址（两行都要给足行高，否则 g/y 的下缘会被切）
             Color nameC = Mirror.Enabled ? Theme.Text : Theme.TextMute;
-            Ui.Text(g, Mirror.Name, new Rectangle(pad + Theme.S(26), Theme.S(5), barX - pad - Theme.S(36), Theme.S(18)), nameC, UiRole.Body);
-            Ui.Text(g, Mirror.Prefix, new Rectangle(pad + Theme.S(26), Theme.S(22), barX - pad - Theme.S(36), Theme.S(16)), Theme.TextMute, UiRole.MonoSmall);
+            Ui.Text(g, Mirror.Name, new Rectangle(pad + Theme.S(26), Theme.S(4), barX - pad - Theme.S(36), Theme.S(21)), nameC, UiRole.Body);
+            Ui.Text(g, Mirror.Prefix, new Rectangle(pad + Theme.S(26), Theme.S(25), barX - pad - Theme.S(36), Theme.S(17)), Theme.TextMute, UiRole.MonoSmall);
 
             Theme.Hair(g, Theme.S(8), Height - 1, Width - Theme.S(8));
         }
@@ -137,7 +137,6 @@ namespace GhBooster
         Segmented _seg;
         FlatButton _btnAdd, _btnProbe, _btnLog, _btnData, _btnDnsFix, _btnDnsRestore;
         Label _lblCard2Caption;
-        Panel _scrollBar;
         string _mirrorTab = "dl";
         readonly List<MirrorRowView> _rowViews = new List<MirrorRowView>();
         int _bodyOffset;
@@ -145,7 +144,7 @@ namespace GhBooster
 
         const int Card1H = 232;
         const int TableTop = 150;      // 卡片 2 内表格起始 Y
-        const int RowH = 44;
+        const int RowH = 46;
 
         public PageSettings(MainForm main)
         {
@@ -155,19 +154,8 @@ namespace GhBooster
 
             _body = new Panel();
             _body.BackColor = Theme.Bg;
+            _body.Paint += delegate (object s, PaintEventArgs e) { PaintScrollBar(e.Graphics); };
             Controls.Add(_body);
-
-            // 右侧细滚动条：只在内容超出一屏时出现，不占用布局宽度
-            _scrollBar = new Panel();
-            _scrollBar.BackColor = Theme.Bg;
-            _scrollBar.Paint += delegate (object s, PaintEventArgs e)
-            {
-                e.Graphics.Clear(Theme.Bg);
-                int w = _scrollBar.Width;
-                Theme.FillRound(e.Graphics, new Rectangle(0, 0, w, _scrollBar.Height), w / 2, Theme.Hover);
-            };
-            Controls.Add(_scrollBar);
-            _scrollBar.BringToFront();
 
             // ---------------- 常规 ----------------
             _card1 = new Panel();
@@ -404,23 +392,25 @@ namespace GhBooster
             UpdateScrollBar();
         }
 
-        void UpdateScrollBar()
+        /// <summary>右侧细条：不占布局宽度，直接画在 body 上（卡片留了 32 栅格，不会盖住）。</summary>
+        void PaintScrollBar(Graphics g)
         {
-            if (_scrollBar == null || _body == null) return;
+            if (_body == null) return;
             int max = BodyScrollMax();
-            if (max <= 0)
-            {
-                _scrollBar.Visible = false;
-                return;
-            }
+            if (max <= 0) return;
             int viewH = _body.ClientSize.Height;
+            if (viewH <= 0) return;
             int barH = Math.Max(Theme.S(28), (int)(viewH * (viewH / (double)(viewH + max))));
             int travel = viewH - barH;
-            int top = _body.Top + (_bodyOffset <= 0 ? 0 : (int)(travel * (_bodyOffset / (double)max)));
-            _scrollBar.Bounds = new Rectangle(Width - Theme.S(12), top, Theme.S(3), barH);
-            _scrollBar.Visible = true;
-            _scrollBar.BringToFront();
-            _scrollBar.Invalidate();
+            int top = _bodyOffset <= 0 ? 0 : (int)(travel * (_bodyOffset / (double)max));
+            int w = Theme.S(4);
+            Theme.FillRound(g, new Rectangle(_body.ClientSize.Width - Theme.S(10) - w, top, w, barH), w / 2, Theme.Alpha(Theme.TextMute, 150));
+        }
+
+        void UpdateScrollBar()
+        {
+            if (_body == null) return;
+            _body.Invalidate();
         }
 
         void PlaceToggle(Toggle t, int x, int y, int w)

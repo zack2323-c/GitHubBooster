@@ -209,7 +209,7 @@ namespace GhBooster
             }
             try
             {
-                List<string> dohIps = await DohAsync(host, ct).ConfigureAwait(false);
+                List<string> dohIps = await IpResolverService.ResolveAsync(host, ct).ConfigureAwait(false);
                 foreach (string ip in dohIps) if (!dohList.Contains(ip)) dohList.Add(ip);
             }
             catch { }

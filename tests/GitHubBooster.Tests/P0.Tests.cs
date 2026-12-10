@@ -18,6 +18,28 @@ namespace GhBooster.Tests
             if (!ok) _fail++;
         }
 
+        // ---------- P0 复核修复：启动副作用必须在 TestMode 下短路（源码级断言） ----------
+        static void SourceGuardTest()
+        {
+            string srcDir = Environment.GetEnvironmentVariable("GHB_SRC_DIR");
+            if (string.IsNullOrEmpty(srcDir))
+            {
+                Check("P0：GHB_SRC_DIR 未设置（跳过源码断言）", true);
+                return;
+            }
+            string path = Path.Combine(srcDir, "UI", "AppLifecycleHost.cs");
+            if (!File.Exists(path))
+            {
+                Check("P0：AppLifecycleHost.cs 可读", false);
+                return;
+            }
+            string text = File.ReadAllText(path);
+            int idx = text.IndexOf("public void ApplyAutoStart(bool on)");
+            bool guarded = idx >= 0 && text.IndexOf("if (Util.TestMode) return;", idx) >= 0 &&
+                           text.IndexOf("if (Util.TestMode) return;", idx) - idx < 200;
+            Check("P0：ApplyAutoStart 含 TestMode 守卫", guarded);
+        }
+
         static int Main(string[] args)
         {
             try { return Run(args); }
@@ -64,6 +86,7 @@ namespace GhBooster.Tests
             Environment.SetEnvironmentVariable("GHB_DATA_DIR", null);
             Environment.SetEnvironmentVariable("GHB_TEST_MODE", null);
 
+            SourceGuardTest();
             Console.WriteLine(_fail == 0 ? "ALL PASS" : (_fail + " FAILED"));
             return _fail == 0 ? 0 : 1;
         }
