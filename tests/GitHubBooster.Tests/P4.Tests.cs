@@ -430,6 +430,10 @@ namespace GhBooster.Tests
                 Check("P4-21 首包超时默认 10 秒", text.Contains("FirstPacketTimeoutMs = 10000"), "源码未找到 FirstPacketTimeoutMs=10000");
                 // 【复核修复】代理退出路径：OnProxyDied 必须接收死亡前状态，看门狗必须传参
                 Check("P4-42 OnProxyDied 接收 wasSystemProxy", SourceContains("UI\\Pages", "PageAccel.cs", "OnProxyDied(bool"));
+                // 复核：IP 直连模式下待命代理退出不应拨开关（只提示），系统代理分支才清 env
+                Check("P4-44 OnProxyDied 按 wasSystemProxy 分支", SourceContains("UI\\Pages", "PageAccel.cs", "if (wasSystemProxy)"));
+                Check("P4-45 IP 直连退出仅提示不拨开关", SourceContains("UI\\Pages", "PageAccel.cs", "本地代理已退出（hosts 直连仍在工作）"));
+                Check("P4-46 系统代理死亡显式清 env", SourceContains("UI\\Pages", "PageAccel.cs", "EnvProxyService.Disable()"));
                 Check("P4-43 看门狗传入 wasSystemProxy", SourceContains("UI", "AppLifecycleHost.cs", "OnProxyDied(wasSystemProxy)"));
                 Check("P4-22 空闲阈值默认（隧道 60 / HTTP 120）", text.Contains("TunnelIdleMs = 60000") && text.Contains("HttpIdleMs = 120000"), "源码未找到 TunnelIdleMs/HttpIdleMs 默认值");
             }
