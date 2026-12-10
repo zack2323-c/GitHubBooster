@@ -93,17 +93,33 @@ namespace GhBooster
         }
 
         /// <summary>看门狗发现代理意外停止时调用：把界面开关拨回"未开启"</summary>
-        public void OnProxyDied()
+        /// <summary>
+        /// 代理意外退出（看门狗调用）。
+        /// 【复核修复】必须由调用方传入「死亡前是否处于系统代理模式」：
+        /// 看门狗只在 Running == false 时进来，此时 CurrentWebState() 必然算不出 SystemProxy，
+        /// 用它会导致 ProxyExited 空转。
+        /// </summary>
+        public void OnProxyDied(bool wasSystemProxy)
         {
             try
             {
-                _sw.On = false;
-                _lblState.Text = "已停止";
-                _lblState.ForeColor = Theme.Bad;
-                _lblInfo.Text = "代理意外停止，系统代理已自动还原";
-                // 运行期意外退出：补发 ProxyExited，让状态机把状态回退到 Off
-                // （启动失败走 ToggleProxy 的 catch；这里覆盖看门狗检测到的运行期退出）
-                WebAccelEngine.Dispatch(WebAccelTransition.Transition(CurrentWebState(), WebAccelInput.ProxyExited), _webEffects);
+                if (wasSystemProxy)
+                {
+                    _sw.On = false;
+                    _lblState.Text = "已停止";
+                    _lblState.ForeColor = Theme.Bad;
+                    _lblInfo.Text = "代理意外停止，系统代理已自动还原";
+                    // 系统代理死亡显式清 env（不能用通用 EnvOff：切 IP 直连时不该清）
+                    try { EnvProxyService.Disable(); } catch { }
+                    _swEnv.On = false;
+                    _main.Settings.GlobalEnv = false;
+                    WebAccelEngine.Dispatch(WebAccelTransition.Transition(WebAccelState.SystemProxy, WebAccelInput.ProxyExited), _webEffects);
+                }
+                else
+                {
+                    // IP 直连：hosts 加速不依赖代理进程，待命代理退出只更新提示，不动开关
+                    _lblInfo.Text = "本地代理已退出（hosts 直连仍在工作）";
+                }
                 UpdateState();
             }
             catch { }
@@ -137,7 +153,7 @@ namespace GhBooster
                     });
                 }
                 else _main.StopPoolTimer();
-                SettingsStore.Save(_main.Settings);
+                SettingsService.Save(_main.Settings);
                 RefreshWebModeButtons();
 
                 _webEffects.SwitchOn = switchOn;

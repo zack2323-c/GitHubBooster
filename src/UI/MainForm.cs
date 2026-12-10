@@ -180,7 +180,7 @@ namespace GhBooster
             _hostsHost = new HostsHost(this);
             _statusHost = new StatusHost(this);
             _lifeHost = new AppLifecycleHost(this);
-            Settings = SettingsStore.Load();
+            Settings = SettingsService.Load();
             CurrentSettings = Settings;
             FormBorderStyle = FormBorderStyle.None;
             StartPosition = FormStartPosition.CenterScreen;
@@ -223,7 +223,7 @@ namespace GhBooster
             };
 
             InitTray();
-            SettingsStore.Save(Settings);
+            SettingsService.Save(Settings);
             ApplyAutoStart(Settings.AutoStart);
             CleanupLeftoverProxy();
             CleanupOrphanHosts();
@@ -234,7 +234,7 @@ namespace GhBooster
             if (!Util.TestMode && Settings.WebExitMode == 0 && !ElevationService.IsAdmin())
             {
                 Settings.WebExitMode = 1;
-                SettingsStore.Save(Settings);
+                SettingsService.Save(Settings);
                 Util.Log("启动：非管理员，hosts 不可写，已自动切换为系统代理");
                 if (HostsManager.IsApplied()) { try { SetAutoHosts(false); } catch { } }
                 Toast("当前不是管理员启动，无法写入 hosts：已自动切换为「系统代理」（需要 IP 直连请以管理员身份运行）");
@@ -248,7 +248,7 @@ namespace GhBooster
                 if (!webIp)
                 {
                     Util.Log("启动：网页加速为镜像模式，不接管网页流量");
-                    if (Settings.AutoHosts) { Settings.AutoHosts = false; SettingsStore.Save(Settings); }
+                    if (Settings.AutoHosts) { Settings.AutoHosts = false; SettingsService.Save(Settings); }
                 }
                 else if (webDirect)
                 {
@@ -369,7 +369,7 @@ namespace GhBooster
             if (!Settings.FirstRunProbeDone)
             {
                 Settings.FirstRunProbeDone = true;
-                SettingsStore.Save(Settings);
+                SettingsService.Save(Settings);
                 System.Threading.Tasks.Task.Run(delegate
                 {
                     try
@@ -730,7 +730,7 @@ namespace GhBooster
                     SetSystemProxy(false);
 
                     // 3. 还原环境变量（同样有所有权判断）
-                    ProxyEnv.Disable();
+                    EnvProxyService.Disable();
 
                     // 4. 删除 hosts 托管块
                     try
@@ -745,7 +745,7 @@ namespace GhBooster
                     catch (Exception ex) { Util.Log("退出清理 hosts 异常: " + ex.Message); }
 
                     Settings.AutoHosts = false;
-                    SettingsStore.Save(Settings);
+                    SettingsService.Save(Settings);
                     Util.Log("========== 退出清理完成 ==========");
                 }
                 catch (Exception ex) { Util.Log("退出清理异常: " + ex); }

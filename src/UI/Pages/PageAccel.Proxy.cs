@@ -68,12 +68,12 @@ namespace GhBooster
                             });
                             if (!silent) _main.Toast("系统代理已接管，hosts 优选已停止");
                         }
-                        MainForm.SetSystemProxy(true, _main.Proxy.Port);
+                        SystemProxyService.Set(true, _main.Proxy.Port);
                         _main.Settings.SetSystemProxy = true;
                     }
                     else
                     {
-                        MainForm.SetSystemProxy(false);
+                        SystemProxyService.Set(false, AppSettings.DefaultProxyPort);
                         _main.Settings.SetSystemProxy = false;
                         if (!HostsManager.IsApplied())
                             _main.SetAutoHosts(true);
@@ -82,7 +82,7 @@ namespace GhBooster
                     _main.Settings.ProxyPort = _main.Proxy.Port;
                     _main.Settings.ProxyEnabled = true;
                     _main.Settings.GlobalEnv = _swEnv.On;
-                    SettingsStore.Save(_main.Settings);
+                    SettingsService.Save(_main.Settings);
                     RefreshWebModeButtons();
                     _lblState.Text = "正在加速";
                     _lblState.ForeColor = Theme.Ok;
@@ -92,13 +92,13 @@ namespace GhBooster
                 else
                 {
                     _main.ProxyShutdown();   // 统一收尾（停进程/关系统代理/清环境变量/清设置）
-                    if (ProxyEnv.IsEnabled) ProxyEnv.Disable();
+                    if (ProxyEnv.IsEnabled) EnvProxyService.Disable();
                     _swEnv.On = false;
                     _main.Settings.GlobalEnv = false;
 
                     try { _main.SetAutoHosts(false); } catch { }
 
-                    SettingsStore.Save(_main.Settings);
+                    SettingsService.Save(_main.Settings);
                     RefreshWebModeButtons();
                     _lblState.Text = "未开启";
                     _lblState.ForeColor = Theme.Text;
@@ -106,8 +106,15 @@ namespace GhBooster
             }
             catch (Exception ex)
             {
-                // P3：启动失败 → 状态机按 ProxyExited 回退（关系统代理/清 env），与看门狗保持一致
-                try { WebAccelEngine.Dispatch(WebAccelTransition.Transition(CurrentWebState(), WebAccelInput.ProxyExited), _webEffects); } catch { }
+                // P3：启动失败 → 状态机按 ProxyExited 回退（关系统代理/清 env）。
+                // 【复核修复】这里不能用 CurrentWebState()：Start() 失败时 Proxy.Running 仍是 false，
+                // 会算出 HostsDirect/Off，ProxyExited 空转；应按用户选的出口判断。
+                try
+                {
+                    WebAccelState died = _main.Settings.WebExitMode == 1 ? WebAccelState.SystemProxy : WebAccelState.HostsDirect;
+                    WebAccelEngine.Dispatch(WebAccelTransition.Transition(died, WebAccelInput.ProxyExited), _webEffects);
+                }
+                catch { }
                 _sw.On = false;
                 _lblState.Text = "启动失败";
                 _lblState.ForeColor = Theme.Bad;
@@ -131,7 +138,7 @@ namespace GhBooster
                 }
                 if (_main.Settings.GlobalEnv && _main.Proxy != null && _main.Proxy.Running)
                 {
-                    ProxyEnv.Enable(_main.Proxy.Port);
+                    EnvProxyService.Enable(_main.Proxy.Port);
                     _swEnv.On = true;
                     Util.Log("已恢复全局加速（环境变量）");
                 }
@@ -155,9 +162,9 @@ namespace GhBooster
                             "提示", MessageBoxButtons.OK, MessageBoxIcon.Information);
                         return;
                     }
-                    ProxyEnv.Enable(_main.Proxy.Port);
+                    EnvProxyService.Enable(_main.Proxy.Port);
                     _main.Settings.GlobalEnv = true;
-                    SettingsStore.Save(_main.Settings);
+                    SettingsService.Save(_main.Settings);
                     MessageBox.Show(this,
                         "已写入用户环境变量：\n" +
                         "  HTTP_PROXY  = http://127.0.0.1:" + _main.Proxy.Port + "\n" +
@@ -168,9 +175,9 @@ namespace GhBooster
                 }
                 else
                 {
-                    ProxyEnv.Disable();
+                    EnvProxyService.Disable();
                     _main.Settings.GlobalEnv = false;
-                    SettingsStore.Save(_main.Settings);
+                    SettingsService.Save(_main.Settings);
                 }
             }
             catch (Exception ex)

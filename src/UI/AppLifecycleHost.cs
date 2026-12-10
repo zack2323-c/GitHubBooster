@@ -30,11 +30,14 @@ namespace GhBooster
             // 幂等说明：OnProxyDied 会补发 ProxyExited，状态机（SystemProxy 状态下）也会做一次
             // SetSystemProxyOff/EnvOff/Save。两次都安全；保留这里的直接清理是为了
             // 在状态机之外也保证「断网前一定还原系统代理」。
+            // 【复核修复】在清理之前捕获「死亡前是否是系统代理」，供 OnProxyDied 判定；
+            // 清理之后再算 CurrentWebState() 一定得到非 SystemProxy，ProxyExited 会空转。
+            bool wasSystemProxy = _main.Settings.SetSystemProxy;
             Util.Log("看门狗：代理已停止但系统代理仍开着，自动还原（避免整机断网）");
             SystemProxyService.Set(false, AppSettings.DefaultProxyPort);
             _main.Settings.ProxyEnabled = false;
             SettingsService.Save(_main.Settings);
-            if (_main.AccelPage != null) _main.AccelPage.OnProxyDied();
+            if (_main.AccelPage != null) _main.AccelPage.OnProxyDied(wasSystemProxy);
             _main.Toast("代理意外停止，系统代理已自动还原");
         }
         catch (Exception ex) { Util.Log("看门狗异常: " + ex.Message); }

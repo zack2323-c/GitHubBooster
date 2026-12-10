@@ -61,9 +61,9 @@ namespace GhBooster
                 try
                 {
                     int port = (_page._main.Proxy != null && _page._main.Proxy.Running) ? _page._main.Proxy.Port : _page._main.Settings.ProxyPort;
-                    MainForm.SetSystemProxy(true, port);
+                    SystemProxyService.Set(true, port);
                     _page._main.Settings.SetSystemProxy = true;
-                    SettingsStore.Save(_page._main.Settings);
+                    SettingsService.Save(_page._main.Settings);
                 }
                 catch { }
             }
@@ -72,9 +72,9 @@ namespace GhBooster
             {
                 try
                 {
-                    MainForm.SetSystemProxy(false);
+                    SystemProxyService.Set(false, AppSettings.DefaultProxyPort);
                     _page._main.Settings.SetSystemProxy = false;
-                    SettingsStore.Save(_page._main.Settings);
+                    SettingsService.Save(_page._main.Settings);
                 }
                 catch { }
             }
@@ -86,6 +86,6 @@ namespace GhBooster
             public void EnvOn() { }
             /// <summary>空实现：原因同 EnvOn（由 ToggleEnvProxy 负责）。</summary>
             public void EnvOff() { }
-            public void SaveSettings() { try { SettingsStore.Save(_page._main.Settings); } catch { } }
+            public void SaveSettings() { try { SettingsService.Save(_page._main.Settings); } catch { } }
         }
 }

@@ -428,6 +428,9 @@ namespace GhBooster.Tests
             if (text != null)
             {
                 Check("P4-21 首包超时默认 10 秒", text.Contains("FirstPacketTimeoutMs = 10000"), "源码未找到 FirstPacketTimeoutMs=10000");
+                // 【复核修复】代理退出路径：OnProxyDied 必须接收死亡前状态，看门狗必须传参
+                Check("P4-42 OnProxyDied 接收 wasSystemProxy", SourceContains("UI\\Pages", "PageAccel.cs", "OnProxyDied(bool"));
+                Check("P4-43 看门狗传入 wasSystemProxy", SourceContains("UI", "AppLifecycleHost.cs", "OnProxyDied(wasSystemProxy)"));
                 Check("P4-22 空闲阈值默认（隧道 60 / HTTP 120）", text.Contains("TunnelIdleMs = 60000") && text.Contains("HttpIdleMs = 120000"), "源码未找到 TunnelIdleMs/HttpIdleMs 默认值");
             }
             else
@@ -684,6 +687,16 @@ namespace GhBooster.Tests
                 try { chatty.Stop(); } catch { }
                 ProxyServer.TunnelIdleMs = oldTunnel;
             }
+        }
+
+        /// <summary>读 src 下某文件是否包含指定片段（复核修复：源码级断言辅助）。</summary>
+        static bool SourceContains(string dir1, string dir2, string needle)
+        {
+            string srcDir = Environment.GetEnvironmentVariable("GHB_SRC_DIR");
+            if (string.IsNullOrEmpty(srcDir)) return false;
+            string path = System.IO.Path.Combine(srcDir, dir1, dir2);
+            if (!System.IO.File.Exists(path)) return false;
+            return System.IO.File.ReadAllText(path).Contains(needle);
         }
 
         static int Main()

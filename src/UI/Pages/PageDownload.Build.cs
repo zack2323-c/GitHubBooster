@@ -76,7 +76,7 @@ namespace GhBooster
                     {
                         _dirBox.Text = d.SelectedPath;
                         _main.Settings.SaveDir = d.SelectedPath;
-                        SettingsStore.Save(_main.Settings);
+                        SettingsService.Save(_main.Settings);
                     }
                 }
             };

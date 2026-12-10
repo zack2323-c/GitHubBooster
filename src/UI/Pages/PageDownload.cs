@@ -119,7 +119,7 @@ namespace GhBooster
             if (dir.Length == 0 || !System.IO.Directory.Exists(dir)) return;
             if (dir == _main.Settings.SaveDir) return;
             _main.Settings.SaveDir = dir;
-            SettingsStore.Save(_main.Settings);
+            SettingsService.Save(_main.Settings);
             _main.Toast("下载目录已记住：" + dir);
         }
 
@@ -144,7 +144,7 @@ namespace GhBooster
         {
             int mode = IndexToMode(index);
             _main.Settings.DownloadLineMode = mode;
-            SettingsStore.Save(_main.Settings);
+            SettingsService.Save(_main.Settings);
             _main.OnLineModeChanged();
             RefreshModeHint(mode);
             RefreshModeButtons();
@@ -191,7 +191,7 @@ namespace GhBooster
                 it.Click += delegate
                 {
                     _main.Settings.Connections = v;
-                    SettingsStore.Save(_main.Settings);
+                    SettingsService.Save(_main.Settings);
                     RefreshModeButtons();
                     RefreshModeHint(_main.Settings.DownloadLineMode);
                     _main.Toast("并发分片数已设为 " + v);

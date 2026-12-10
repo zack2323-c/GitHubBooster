@@ -84,7 +84,7 @@ namespace GhBooster
             _tMirror.Changed += delegate
             {
                 _main.Settings.CloneUseMirror = _tMirror.On;
-                SettingsStore.Save(_main.Settings);
+                SettingsService.Save(_main.Settings);
                 _main.OnLineModeChanged();
             };
             _tShallow = AddOpt("浅克隆", "--depth 1 只取最新");
@@ -92,8 +92,8 @@ namespace GhBooster
             _tPartial = AddOpt("按需下载", "--filter=blob:none");
             _tPartial.On = _main.Settings.ClonePartial;
 
-            _tShallow.Changed += delegate { _main.Settings.CloneShallow = _tShallow.On; SettingsStore.Save(_main.Settings); };
-            _tPartial.Changed += delegate { _main.Settings.ClonePartial = _tPartial.On; SettingsStore.Save(_main.Settings); };
+            _tShallow.Changed += delegate { _main.Settings.CloneShallow = _tShallow.On; SettingsService.Save(_main.Settings); };
+            _tPartial.Changed += delegate { _main.Settings.ClonePartial = _tPartial.On; SettingsService.Save(_main.Settings); };
 
             // ---- git 版本行：图标 + 等宽路径 ----
             _gitLine = new Panel();
@@ -160,7 +160,7 @@ namespace GhBooster
         {
             _main.Settings.CloneDir = _dir.Text.Trim();
             _main.Settings.LastCloneUrl = _url.Text.Trim();
-            SettingsStore.Save(_main.Settings);
+            SettingsService.Save(_main.Settings);
         }
 
         Toggle AddOpt(string title, string sub)

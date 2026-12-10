@@ -31,6 +31,7 @@ namespace GhBooster.Tests
             Check("Off + SelectSystemProxy -> Off", States(WebAccelState.Off, WebAccelInput.SelectSystemProxy) == WebAccelState.Off);
             Check("Off + ProxyConfirmed -> 拒绝", !R(WebAccelState.Off, WebAccelInput.ProxyConfirmed).Allowed);
             Check("Off + ProxyExited -> Off", States(WebAccelState.Off, WebAccelInput.ProxyExited) == WebAccelState.Off);
+            Check("Off + ProxyExited -> 无效果", R(WebAccelState.Off, WebAccelInput.ProxyExited).Effects.Count == 0);
 
             Check("HostsDirect + SwitchOn -> HostsDirect", States(WebAccelState.HostsDirect, WebAccelInput.SwitchOn) == WebAccelState.HostsDirect);
             Check("HostsDirect + SwitchOff -> Off", States(WebAccelState.HostsDirect, WebAccelInput.SwitchOff) == WebAccelState.Off);
@@ -38,6 +39,7 @@ namespace GhBooster.Tests
             Check("HostsDirect + SelectSystemProxy -> SystemProxy", States(WebAccelState.HostsDirect, WebAccelInput.SelectSystemProxy) == WebAccelState.SystemProxy);
             Check("HostsDirect + ProxyConfirmed -> 拒绝", !R(WebAccelState.HostsDirect, WebAccelInput.ProxyConfirmed).Allowed);
             Check("HostsDirect + ProxyExited -> HostsDirect", States(WebAccelState.HostsDirect, WebAccelInput.ProxyExited) == WebAccelState.HostsDirect);
+            Check("HostsDirect + ProxyExited -> 无效果", R(WebAccelState.HostsDirect, WebAccelInput.ProxyExited).Effects.Count == 0);
 
             Check("SystemProxy + SwitchOn -> SystemProxy", States(WebAccelState.SystemProxy, WebAccelInput.SwitchOn) == WebAccelState.SystemProxy);
             Check("SystemProxy + SwitchOff -> Off", States(WebAccelState.SystemProxy, WebAccelInput.SwitchOff) == WebAccelState.Off);

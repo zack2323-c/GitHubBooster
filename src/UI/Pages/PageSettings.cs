@@ -174,13 +174,13 @@ namespace GhBooster
             _tClipboard = AddToggle("监听剪贴板（复制链接自动填入）");
             _tAutoRefreshHosts = AddToggle("定时更换 IP（每 " + MainForm.REFRESH_MINUTES + " 分钟）");
 
-            _tTray.Changed += delegate { _main.Settings.MinimizeToTray = _tTray.On; SettingsStore.Save(_main.Settings); };
+            _tTray.Changed += delegate { _main.Settings.MinimizeToTray = _tTray.On; SettingsService.Save(_main.Settings); };
             _tAutoStart.Changed += delegate { _main.Settings.AutoStart = _tAutoStart.On; _main.ApplySettings(); };
-            _tClipboard.Changed += delegate { _main.Settings.WatchClipboard = _tClipboard.On; SettingsStore.Save(_main.Settings); };
+            _tClipboard.Changed += delegate { _main.Settings.WatchClipboard = _tClipboard.On; SettingsService.Save(_main.Settings); };
             _tAutoRefreshHosts.Changed += delegate
             {
                 _main.Settings.AutoRefreshHosts = _tAutoRefreshHosts.On;
-                SettingsStore.Save(_main.Settings);
+                SettingsService.Save(_main.Settings);
                 _main.OnAutoRefreshHostsChanged();
                 _main.Toast(_tAutoRefreshHosts.On ? "已开启定时更换 IP" : "已关闭定时更换 IP（仅手动刷新）");
             };
@@ -244,7 +244,7 @@ namespace GhBooster
             _tAutoSelect.Changed += delegate
             {
                 _main.Settings.MirrorAutoSelect = _tAutoSelect.On;
-                SettingsStore.Save(_main.Settings);
+                SettingsService.Save(_main.Settings);
                 _main.Toast(_tAutoSelect.On ? "已开启镜像自动优选" : "已关闭镜像自动优选");
             };
 
@@ -478,7 +478,7 @@ namespace GhBooster
                 row.ToggleRequested += delegate
                 {
                     mm.Enabled = !mm.Enabled;
-                    SettingsStore.Save(_main.Settings);
+                    SettingsService.Save(_main.Settings);
                     UpdateCaption();
                     row.Invalidate();
                     _main.OnLineModeChanged();
@@ -513,7 +513,7 @@ namespace GhBooster
         {
             _mirrorTab = kind;
             _main.Settings.MirrorTab = kind;
-            SettingsStore.Save(_main.Settings);
+            SettingsService.Save(_main.Settings);
             _seg.Selected = kind == "git" ? 1 : 0;
             _seg.Invalidate();
             RebuildMirrors();
@@ -578,7 +578,7 @@ namespace GhBooster
                     m.LatencyMs = ms;
                     m.LastProbe = DateTime.Now;
                 }
-                SettingsStore.Save(_main.Settings);
+                SettingsService.Save(_main.Settings);
                 try
                 {
                     BeginInvoke(new Action(delegate
@@ -598,7 +598,7 @@ namespace GhBooster
                 if (d.ShowDialog(this) != DialogResult.OK || d.Result == null) return;
                 d.Result.Kind = _mirrorTab;
                 _main.Settings.Mirrors.Add(d.Result);
-                SettingsStore.Save(_main.Settings);
+                SettingsService.Save(_main.Settings);
                 RebuildMirrors();
                 _main.OnLineModeChanged();
                 _main.Toast("已添加镜像：" + d.Result.Name);
@@ -611,7 +611,7 @@ namespace GhBooster
             using (MirrorDialog d = new MirrorDialog(m))
             {
                 if (d.ShowDialog(this) != DialogResult.OK) return;
-                SettingsStore.Save(_main.Settings);
+                SettingsService.Save(_main.Settings);
                 RebuildMirrors();
                 _main.OnLineModeChanged();
                 _main.Toast("已保存镜像：" + m.Name);
@@ -625,7 +625,7 @@ namespace GhBooster
                 "确定删除「" + m.Name + "」吗？\r\n\r\n内置节点不能删除，只能禁用。",
                 "删除", "取消")) return;
             _main.Settings.Mirrors.Remove(m);
-            SettingsStore.Save(_main.Settings);
+            SettingsService.Save(_main.Settings);
             RebuildMirrors();
             _main.OnLineModeChanged();
             _main.Toast("已删除镜像：" + m.Name);
