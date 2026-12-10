@@ -7,7 +7,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/), versioning follo
 > `2.6.3`–`2.6.11` 已按原文完整重建；`2.6.2` 及更早版本的内容保留，但部分中文标点
 > （「」、。、—— 等）可能显示为 `�?`。后续如需，可按版本摘要重排这些旧记录。
 
-## [未发布] - 2026-12-10
+## [0.1.0] - 2026-12-10
 
 ### Changed — 界面按「栅格 / 降噪 / 线性图标 / 真实文案」整体重做
 
@@ -36,6 +36,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/), versioning follo
   窗口标题栏、Toast、对话框同步换肤。
 - 原有 `Border/BorderSoft/Input/Green/Yellow/Red/TextFaint/FontName` 等旧名保留为兼容层，
   业务代码（下载 / IP / 代理 / hosts）未改逻辑。
+- **版本**：版本号由 `3.1.19` 归零为 `0.1.0`（重制版首个版本）；程序集 `AssemblyVersion` /
+  `AssemblyFileVersion` / `AssemblyInformationalVersion`、README、源码结构说明同步。
 
 ### Fixed
 
@@ -45,11 +47,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/), versioning follo
   镜像行行高 46，名称/前缀两行各留足行高，`g/y` 下缘不再被切。
 - IP 表、镜像表数值列加宽并按字宽换算，`122 ms` 不再显示成 `12…`。
 
----
-
-## [未发布] - 2026-12-03
-
-### 本版新增回归测试
+### Added — 回归测试体系（2026-12-03）
 
 - `tests/GitHubBooster.Tests/P0.Tests.cs`：GHB_DATA_DIR / TEST_MODE / ILogSink / TestGuard（7 项）
 - `tests/GitHubBooster.Tests/P1.Tests.cs`：Resolver 30 条矩阵、HostsFile、DownloadFeedback、SafeFileName、`.ghdl`、chunk 边界（65 项）

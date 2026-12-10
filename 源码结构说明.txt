@@ -1,7 +1,7 @@
 GitHub 加速器 — src 源码结构说明
 ====================================
 生成日期：2026-12-10
-对应版本：v3.1.19
+对应版本：v0.1.0
 目录：GitHub Booster Project\GitHubBooster\src
 共 68 个 .cs 文件（C# 7.3 / .NET Framework 4.x / WinForms；Roslyn 构建，旧机器回退 C# 5）
 总行数：15,518 行
