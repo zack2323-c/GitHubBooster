@@ -46,6 +46,9 @@ namespace GhBooster
 
                     if (_main.Proxy == null) _main.Proxy = new ProxyServer(_main.Settings.ProxyPort);
                     _main.Proxy.Start();
+                    // 【复核修复】Start() 可能顺延端口：先把实际端口写回设置，
+                    // 再发 ProxyConfirmed，避免 SetSystemProxyOn 用旧端口写一次 PAC。
+                    if (_main.Proxy != null) _main.Settings.ProxyPort = _main.Proxy.Port;
 
                     // P3：代理启动成功 → 状态机确认（仅系统代理模式下发 ProxyConfirmed，IP 直连下代理只待命）
                     if (_main.Settings.WebExitMode == 1)

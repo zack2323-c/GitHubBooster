@@ -60,7 +60,8 @@ namespace GhBooster
             {
                 try
                 {
-                    MainForm.SetSystemProxy(true, _page._main.Settings.ProxyPort);
+                    int port = (_page._main.Proxy != null && _page._main.Proxy.Running) ? _page._main.Proxy.Port : _page._main.Settings.ProxyPort;
+                    MainForm.SetSystemProxy(true, port);
                     _page._main.Settings.SetSystemProxy = true;
                     SettingsStore.Save(_page._main.Settings);
                 }
