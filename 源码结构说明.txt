@@ -3,13 +3,16 @@ GitHub 加速器 — src 源码结构说明
 生成日期：2026-12-10
 对应版本：v3.1.19
 目录：GitHub Booster Project\GitHubBooster\src
-共 52 个 .cs 文件（C# 5 / .NET Framework 4.x / WinForms）
+共 57 个 .cs 文件（C# 7.3 / .NET Framework 4.x / WinForms；Roslyn 构建，旧机器回退 C# 5）
 
-说明：
-- P0：GHB_DATA_DIR / GHB_TEST_MODE / ILogSink / TestGuard（见 Core/Util.cs、Core/LogSink.cs）
-- P2：六个接缝九个接口（Core/Clock.cs、Core/Services.cs、Core/WebAccel.cs）
-- P3：WebAccelTransition、DownloadJobState、HostsPipeline、下载五服务拆分、MainForm 瘦身（HostsHost/ProxyHost/AppLifecycleHost/ChromeBuilder/StatusHost）
-- P4：集成测试见 tests/GitHubBooster.Tests/P4.Tests.cs（FakeMirrorServer）
+改造对照（P0–P6）：
+- P0：GHB_DATA_DIR / GHB_TEST_MODE（Core/Util.cs）、ILogSink（Core/LogSink.cs）、TestGuard
+- P1：tests/GitHubBooster.Tests/P1.Tests.cs（30 条 URL 矩阵、hosts/chunk/sidecar、截图基线）
+- P2：IClock（Core/Clock.cs）、IHttpTransport（Core/HttpTransport.cs）、ISettingsStore/IIpResolver/IIpProbe/IHostsStore/IElevation/ISystemProxy/IEnvProxy（Core/Services.cs）
+- P3：WebAccelTransition（Core/WebAccel.cs）、DownloadJobState、HostsPipeline、下载五服务（SidecarStore/FileFinalizer/ChunkWriter/ProbeService/EndpointScheduler）、MainForm partial 拆分
+- P4：FakeMirrorServer + 下载/代理/hosts/代理所有权集成测试（tests/GitHubBooster.Tests/P4.Tests.cs）
+- P5：.github/workflows/ci.yml、nightly.yml、tests/RunCi.ps1、docs/覆盖率口径.md
+- P6：Roslyn C# 7.3（build.ps1 带回退）、本文件、Util.LogTask、HttpHint 410/504/5xx
 
 --------------------------------------------------------------------
 一、入口与程序集
@@ -18,9 +21,14 @@ App/Program.cs                             252 行
 App/AssemblyInfo.cs                         18 行
 
 --------------------------------------------------------------------
-二、主窗口与 UI 支撑
+二、主窗口（partial 拆分）与 UI 支撑
 --------------------------------------------------------------------
-UI/MainForm.cs                             994 行
+UI/MainForm.cs                             798 行
+UI/MainForm.Tray.cs                         73 行
+UI/MainForm.Nav.cs                          53 行
+UI/MainForm.Status.cs                       74 行
+UI/MainForm.Toast.cs                        42 行
+UI/MainForm.Hosts.cs                        27 行
 UI/Theme.cs                                671 行
 UI/ChromeBuilder.cs                        143 行
 UI/HostsHost.cs                            592 行
@@ -87,6 +95,7 @@ Core/Util.cs                               244 行
 Core/LogSink.cs                             53 行
 Core/Settings.cs                           240 行
 Core/Clock.cs                               65 行
+Core/HttpTransport.cs                       41 行
 Core/Services.cs                           206 行
 Core/WebAccel.cs                           230 行
 Core/DnsRepair.cs                          282 行
@@ -97,8 +106,3 @@ Core/PortUtil.cs                           136 行
 九、Git
 --------------------------------------------------------------------
 Git/GitHelper.cs                           292 行
-
---------------------------------------------------------------------
-十、其他
---------------------------------------------------------------------
-Core/HttpTransport.cs                       41 行
