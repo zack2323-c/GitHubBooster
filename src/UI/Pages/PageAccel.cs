@@ -420,7 +420,12 @@ namespace GhBooster
                 catch { }
             }
 
+            /// <summary>
+            /// 空实现：环境变量由开关旁边的「全局环境变量」开关单独负责
+            /// （`_swEnv.Changed → ToggleEnvProxy`），状态机不再重复写一遍，避免两处互相覆盖。
+            /// </summary>
             public void EnvOn() { }
+            /// <summary>空实现：原因同 EnvOn（由 ToggleEnvProxy 负责）。</summary>
             public void EnvOff() { }
             public void SaveSettings() { try { SettingsStore.Save(_page._main.Settings); } catch { } }
         }
