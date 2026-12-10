@@ -1,0 +1,44 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    仅用于 VS Code / C# Dev Kit 的 IntelliSense 与导航。
+    正式构建仍走 build\build.ps1（csc.exe，输出到「编译产物」），两者互不影响。
+    目标框架与 csc 实际行为对齐：.NET Framework 4.x / C# 5 / WinForms。
+  -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net48</TargetFramework>
+    <AssemblyName>GitHubBooster</AssemblyName>
+    <RootNamespace>GhBooster</RootNamespace>
+    <LangVersion>5</LangVersion>
+    <CodePage>65001</CodePage>
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+    <ApplicationIcon>assets\app.ico</ApplicationIcon>
+    <Prefer32Bit>false</Prefer32Bit>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <EnableDefaultEmbeddedResourceItems>false</EnableDefaultEmbeddedResourceItems>
+    <SatelliteResourceLanguages>zh-Hans</SatelliteResourceLanguages>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="src\**\*.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Reference Include="System" />
+    <Reference Include="System.Core" />
+    <Reference Include="System.Drawing" />
+    <Reference Include="System.Windows.Forms" />
+    <Reference Include="System.Net.Http" />
+    <Reference Include="System.Web.Extensions" />
+  </ItemGroup>
+
+  <!-- 与 build.ps1 的 -resource:xxx,GhBooster.xxx.png 逻辑名保持一致 -->
+  <ItemGroup>
+    <EmbeddedResource Include="assets\app.png" LogicalName="GhBooster.app.png" />
+    <EmbeddedResource Include="assets\tray_on.png" LogicalName="GhBooster.tray_on.png" />
+    <EmbeddedResource Include="assets\tray_off.png" LogicalName="GhBooster.tray_off.png" />
+    <EmbeddedResource Include="assets\settings.png" LogicalName="GhBooster.settings.png" />
+  </ItemGroup>
+
+</Project>

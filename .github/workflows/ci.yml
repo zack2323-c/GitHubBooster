@@ -1,0 +1,56 @@
+name: CI
+
+# P5：PR 必过门禁。
+# 本机没有 .NET SDK，构建用 build.ps1（csc），测试用 csc 编译的轻量 runner；
+# 因此这里跑的是同一套 build.ps1 + tests，而不是 dotnet test。
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build-and-test:
+    runs-on: windows-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build (build.ps1)
+        shell: powershell
+        run: |
+          cd build
+          .\build.ps1
+        # 编译产物：编译产物\GitHubBooster.exe
+
+      - name: P1 feature tests
+        shell: powershell
+        run: |
+          powershell -NoProfile -ExecutionPolicy Bypass -File tests\RunP1Tests.ps1
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - name: P4 integration tests (FakeMirrorServer)
+        shell: powershell
+        run: |
+          $csc = 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+          $exe = Join-Path $env:TEMP 'P4.Tests.exe'
+          $srcs = Get-ChildItem src -Recurse -Filter *.cs | ForEach-Object { $_.FullName }
+          & $csc /nologo "/out:$exe" /main:GhBooster.Tests.P4Tests `
+            -r:System.dll -r:System.Core.dll -r:System.Windows.Forms.dll -r:System.Drawing.dll `
+            -r:System.Net.Http.dll -r:System.Web.Extensions.dll `
+            $srcs tests\GitHubBooster.Tests\FakeMirrorServer.cs tests\GitHubBooster.Tests\P4.Tests.cs
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          & $exe
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - name: Upload test artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-output
+          path: |
+            编译产物/GitHubBooster.exe
+          if-no-files-found: ignore

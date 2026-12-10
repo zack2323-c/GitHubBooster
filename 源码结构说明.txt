@@ -1,0 +1,104 @@
+GitHub 加速器 — src 源码结构说明
+====================================
+生成日期：2026-12-10
+对应版本：v3.1.19
+目录：GitHub Booster Project\GitHubBooster\src
+共 52 个 .cs 文件（C# 5 / .NET Framework 4.x / WinForms）
+
+说明：
+- P0：GHB_DATA_DIR / GHB_TEST_MODE / ILogSink / TestGuard（见 Core/Util.cs、Core/LogSink.cs）
+- P2：六个接缝九个接口（Core/Clock.cs、Core/Services.cs、Core/WebAccel.cs）
+- P3：WebAccelTransition、DownloadJobState、HostsPipeline、下载五服务拆分、MainForm 瘦身（HostsHost/ProxyHost/AppLifecycleHost/ChromeBuilder/StatusHost）
+- P4：集成测试见 tests/GitHubBooster.Tests/P4.Tests.cs（FakeMirrorServer）
+
+--------------------------------------------------------------------
+一、入口与程序集
+--------------------------------------------------------------------
+App/Program.cs                             252 行
+App/AssemblyInfo.cs                         18 行
+
+--------------------------------------------------------------------
+二、主窗口与 UI 支撑
+--------------------------------------------------------------------
+UI/MainForm.cs                             994 行
+UI/Theme.cs                                671 行
+UI/ChromeBuilder.cs                        143 行
+UI/HostsHost.cs                            592 行
+UI/ProxyHost.cs                            289 行
+UI/AppLifecycleHost.cs                     176 行
+UI/StatusHost.cs                            65 行
+UI/WheelScrollFilter.cs                     39 行
+Core/IconFactory.cs                        100 行
+
+--------------------------------------------------------------------
+三、页面与对话框
+--------------------------------------------------------------------
+UI/Pages/PageDownload.cs                   942 行
+UI/Pages/PageClone.cs                      311 行
+UI/Pages/PageAccel.cs                      813 行
+UI/Pages/PageSettings.cs                   586 行
+UI/Pages/PageIp.cs                         731 行
+UI/Pages/PageAbout.cs                      241 行
+UI/Dialogs/ConfirmDialog.cs                 86 行
+UI/Dialogs/DialogChrome.cs                  46 行
+UI/Dialogs/MirrorDialog.cs                 150 行
+
+--------------------------------------------------------------------
+四、下载（五服务已拆分）
+--------------------------------------------------------------------
+Download/DownloadEngine.cs                1088 行
+Download/HttpEngine.cs                     157 行
+Download/DownloadFeedback.cs                81 行
+Download/DownloadJobState.cs                33 行
+Download/SidecarStore.cs                    71 行
+Download/FileFinalizer.cs                  118 行
+Download/ChunkWriter.cs                     50 行
+Download/ProbeService.cs                   101 行
+Download/EndpointScheduler.cs               77 行
+
+--------------------------------------------------------------------
+五、IP 优选
+--------------------------------------------------------------------
+Ip/IpPool.cs                               343 行
+Ip/IpPicker.cs                             499 行
+Ip/IpProbe.cs                              147 行
+Ip/IpHealth.cs                             265 行
+Ip/WebIpQuality.cs                         295 行
+Ip/Resolver.cs                             254 行
+
+--------------------------------------------------------------------
+六、hosts
+--------------------------------------------------------------------
+Hosts/HostsFile.cs                         134 行
+Hosts/HostsManager.cs                      644 行
+Hosts/HostsUtil.cs                         147 行
+Hosts/HostsPipeline.cs                     111 行
+
+--------------------------------------------------------------------
+七、代理
+--------------------------------------------------------------------
+Proxy/ProxyServer.cs                       553 行
+Proxy/ProxyEnv.cs                          194 行
+
+--------------------------------------------------------------------
+八、核心与接缝
+--------------------------------------------------------------------
+Core/Util.cs                               244 行
+Core/LogSink.cs                             53 行
+Core/Settings.cs                           240 行
+Core/Clock.cs                               65 行
+Core/Services.cs                           206 行
+Core/WebAccel.cs                           230 行
+Core/DnsRepair.cs                          282 行
+Core/EnvCheck.cs                           272 行
+Core/PortUtil.cs                           136 行
+
+--------------------------------------------------------------------
+九、Git
+--------------------------------------------------------------------
+Git/GitHelper.cs                           292 行
+
+--------------------------------------------------------------------
+十、其他
+--------------------------------------------------------------------
+Core/HttpTransport.cs                       41 行

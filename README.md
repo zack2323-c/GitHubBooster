@@ -5,7 +5,7 @@
 > 独立 Windows 桌面工具：把 GitHub 的下载、克隆、网页访问都放到浏览器外面做。
 > 程序源码与构建脚本全部使用 ASCII 路径，避免中文路径在命令行 / 构建链上出问题。
 
-当前版本：**v3.1.2**
+当前版本：**v3.1.19**
 
 ---
 
@@ -16,8 +16,8 @@
 ```
 GitHubBooster/
 ├─ .git/                 本地仓库（版本管理用，运行时和编译都不需要）
-├─ src/                  31 个 .cs（C# 5 / .NET Framework 4.x / WinForms）
-├─ assets/               图标：app.ico / app.png / tray_on.png / tray_off.png / settings.png                       
+├─ src/                  35 个 .cs（C# 5 / .NET Framework 4.x / WinForms）
+├─ assets/               图标：app.ico / app.png / tray_on.png / tray_off.png / settings.png
 ├─ README.md             本文件
 ├─ CHANGELOG.md          版本记录
 ├─ LICENSE               MIT
@@ -46,8 +46,7 @@ GitHubBooster/
 - 切到「IP 直连」时代理进程保持运行，只关闭系统代理并写入 hosts；切到「系统代理」会清除 hosts 条目。
 - 非管理员启动无法写 hosts，会自动切换为「系统代理」并提示（需要 IP 直连请以管理员身份运行）。
 
-页面：`PageDownload`（下载）、`PageClone`（克隆仓库）、`PageAccel`（网页加速）、
-`PageSettings`（设置）、`PageIp`（IP 优选）、`PageAbout`（关于）。
+页面位于 `src\UI\Pages\`：`PageDownload`（下载）、`PageClone`（克隆仓库）、`PageAccel`（网页加速）、`PageSettings`（设置）、`PageIp`（IP 优选）、`PageAbout`（关于）。
 
 ---
 

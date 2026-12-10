@@ -1,0 +1,688 @@
+﻿using System;
+using System.Collections.Generic;
+using System.Threading.Tasks;
+using System.Threading;
+
+namespace GhBooster.Tests
+{
+    /// <summary>
+    /// P4：下载协议场景（用 FakeMirrorServer 测真实 HTTP 行为）。
+    /// 编译：csc /out:... /main:GhBooster.Tests.P4Tests <all src> FakeMirrorServer.cs P4.Tests.cs
+    /// </summary>
+    static class P4Tests
+    {
+        static int _fail;
+
+        static void Check(string name, bool ok, string detail = "")
+        {
+            Console.WriteLine((ok ? "PASS " : "FAIL ") + name + (ok || detail.Length == 0 ? "" : ("  [" + detail + "]")));
+            if (!ok) _fail++;
+        }
+
+        static ProbeResult Probe(FakeMirrorServer s)
+        {
+            return HttpEngine.ProbeAsync(s.BaseUrl + "/repo/archive/main.zip", CancellationToken.None, 5).Result;
+        }
+
+        static void DownloadScenarioTest()
+        {
+            // 1) 正常 Range：206 + Content-Range 完整长度
+            using (FakeMirrorServer s = new FakeMirrorServer(delegate
+            {
+                return new FakeMirrorServer.Resp
+                {
+                    Status = 206,
+                    ContentRange = "bytes 0-0/1000",
+                    AcceptRanges = "bytes",
+                    Body = new byte[] { 1 }
+                };
+            }))
+            {
+                ProbeResult p = Probe(s);
+                Check("P4-1 正常 Range：Ok+AcceptRanges+Length", p.Ok && p.AcceptRanges && p.Length == 1000,
+                    "ok=" + p.Ok + " range=" + p.AcceptRanges + " len=" + p.Length);
+            }
+
+            // 2) 服务器忽略 Range 返回 200：Ok，但不支持分段
+            using (FakeMirrorServer s = new FakeMirrorServer(delegate
+            {
+                return new FakeMirrorServer.Resp { Status = 200, AcceptRanges = "none", Body = new byte[1234] };
+            }))
+            {
+                ProbeResult p = Probe(s);
+                Check("P4-2 忽略 Range 返 200：不支持分段", p.Ok && !p.AcceptRanges && p.Length == 1234,
+                    "ok=" + p.Ok + " range=" + p.AcceptRanges + " len=" + p.Length);
+            }
+
+            // 3) 429 限流
+            using (FakeMirrorServer s = new FakeMirrorServer(delegate
+            {
+                return new FakeMirrorServer.Resp { Status = 429 };
+            }))
+            {
+                ProbeResult p = Probe(s);
+                Check("P4-3 429：探测失败且带 HTTP 429", !p.Ok && p.Error == "HTTP 429", "err=" + p.Error);
+            }
+
+            // 4) 404
+            using (FakeMirrorServer s = new FakeMirrorServer(delegate
+            {
+                return new FakeMirrorServer.Resp { Status = 404 };
+            }))
+            {
+                ProbeResult p = Probe(s);
+                Check("P4-4 404：探测失败且带 HTTP 404", !p.Ok && p.Error == "HTTP 404", "err=" + p.Error);
+            }
+
+            // 5) 响应体截断：声明 1000 字节实际只写 100
+            using (FakeMirrorServer s = new FakeMirrorServer(delegate
+            {
+                return new FakeMirrorServer.Resp
+                {
+                    Status = 206,
+                    ContentRange = "bytes 0-0/1000",
+                    AcceptRanges = "bytes",
+                    Body = new byte[1000],
+                    WriteBytes = 100
+                };
+            }))
+            {
+                ProbeResult p = Probe(s);
+                // 探测只要头部（Range 0-0），截断不影响探测；这里验证「头部正常时探测通过」
+                Check("P4-5 截断响应：头部仍可探测", p.Ok, "ok=" + p.Ok + " err=" + p.Error);
+            }
+
+            // 6) 畸形响应（非 HTTP 开头）：探测失败
+            using (FakeMirrorServer s = new FakeMirrorServer(delegate
+            {
+                return null;   // 服务器直接断开
+            }))
+            {
+                ProbeResult p = Probe(s);
+                Check("P4-6 空响应：探测失败", !p.Ok, "ok=" + p.Ok + " err=" + p.Error);
+            }
+
+            // 7) 服务器忽略 Range、返回完整文件内容（模拟真实镜像）：Length 用 Content-Length
+            using (FakeMirrorServer s = new FakeMirrorServer(delegate
+            {
+                return new FakeMirrorServer.Resp { Status = 200, Body = new byte[2048], AcceptRanges = "bytes" };
+            }))
+            {
+                ProbeResult p = Probe(s);
+                Check("P4-7 200+Accept-Ranges：Ok 且长度正确", p.Ok && p.Length == 2048, "len=" + p.Length);
+            }
+        }
+
+        // ---------- P4：真实下载路径（FakeMirrorServer 提供文件） ----------
+        static void RealDownloadTest()
+        {
+            string saveDir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "ghb_p4_dl_" + Guid.NewGuid().ToString("N").Substring(0, 6));
+            System.IO.Directory.CreateDirectory(saveDir);
+            try
+            {
+                byte[] body = new byte[4096];
+                for (int i = 0; i < body.Length; i++) body[i] = (byte)(i % 251);
+
+                // 1) 正常 Range 下载：字节一致 + 状态 Completed
+                using (FakeMirrorServer s = new FakeMirrorServer(delegate
+                {
+                    return new FakeMirrorServer.Resp
+                    {
+                        Status = 206,
+                        ContentRange = "bytes 0-" + (body.Length - 1) + "/" + body.Length,
+                        AcceptRanges = "bytes",
+                        Body = body
+                    };
+                }))
+                {
+                    string url = s.BaseUrl + "/repo/archive/main.zip";
+                    DownloadJob job = new DownloadJob();
+                    job.InputUrl = url;
+                    ResolvedUrl r = new ResolvedUrl();
+                    r.Original = url;
+                    r.Normalized = url;
+                    r.FileName = "file.zip";
+                    r.Candidates.Add(new Candidate(url, "fake", true));
+
+                    DownloadEngine eng = new DownloadEngine();
+                    eng.RunAsync(job, r, saveDir, 4, DownloadMode.Auto, CancellationToken.None).Wait(30000);
+                    bool same = false;
+                    if (System.IO.File.Exists(job.SavePath))
+                    {
+                        byte[] got = System.IO.File.ReadAllBytes(job.SavePath);
+                        same = got.Length == body.Length;
+                        for (int i = 0; same && i < got.Length; i++) if (got[i] != body[i]) same = false;
+                    }
+                    Check("P4-8 正常下载：状态 Completed", job.Status == JobStatus.Completed, "status=" + job.Status + " msg=" + job.Message);
+                    Check("P4-9 正常下载：字节完全一致", same, "path=" + job.SavePath);
+                }
+
+                // 2) SHA256 不匹配：判失败、不落盘
+                using (FakeMirrorServer s = new FakeMirrorServer(delegate
+                {
+                    return new FakeMirrorServer.Resp
+                    {
+                        Status = 206,
+                        ContentRange = "bytes 0-" + (body.Length - 1) + "/" + body.Length,
+                        AcceptRanges = "bytes",
+                        Body = body
+                    };
+                }))
+                {
+                    string url = s.BaseUrl + "/repo/archive/main.zip";
+                    DownloadJob job = new DownloadJob();
+                    job.InputUrl = url;
+                    job.ExpectedSha256 = new string('0', 64);
+                    ResolvedUrl r = new ResolvedUrl();
+                    r.Original = url;
+                    r.Normalized = url;
+                    r.FileName = "file2.zip";
+                    r.Candidates.Add(new Candidate(url, "fake", true));
+
+                    DownloadEngine eng = new DownloadEngine();
+                    eng.RunAsync(job, r, saveDir, 4, DownloadMode.Auto, CancellationToken.None).Wait(30000);
+                    Check("P4-10 SHA 不匹配：状态 Failed", job.Status == JobStatus.Failed, "status=" + job.Status + " err=" + job.Error);
+                    Check("P4-11 SHA 不匹配：目标文件不存在", !System.IO.File.Exists(job.SavePath), "path=" + job.SavePath);
+                }
+            }
+            finally { try { System.IO.Directory.Delete(saveDir, true); } catch { } }
+        }
+
+        // ---------- P4：更多下载场景 ----------
+        static ResolvedUrl MakeResolved(string url, string fileName)
+        {
+            ResolvedUrl r = new ResolvedUrl();
+            r.Original = url;
+            r.Normalized = url;
+            r.FileName = fileName;
+            r.Candidates.Add(new Candidate(url, "fake", true));
+            return r;
+        }
+
+        static bool SameBytes(string path, byte[] expect)
+        {
+            if (!System.IO.File.Exists(path)) return false;
+            byte[] got = System.IO.File.ReadAllBytes(path);
+            if (got.Length != expect.Length) return false;
+            for (int i = 0; i < got.Length; i++) if (got[i] != expect[i]) return false;
+            return true;
+        }
+
+        static void MoreDownloadScenarios()
+        {
+            string saveDir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "ghb_p4b_" + Guid.NewGuid().ToString("N").Substring(0, 6));
+            System.IO.Directory.CreateDirectory(saveDir);
+            byte[] body = new byte[4096];
+            for (int i = 0; i < body.Length; i++) body[i] = (byte)(i * 7 % 250);
+            try
+            {
+                // 场景：服务器忽略 Range 返回 200 全量 -> 退化单流，内容一致
+                using (FakeMirrorServer s = new FakeMirrorServer(delegate
+                {
+                    return new FakeMirrorServer.Resp { Status = 200, AcceptRanges = "none", Body = body };
+                }))
+                {
+                    string url = s.BaseUrl + "/a/main.zip";
+                    DownloadJob job = new DownloadJob();
+                    job.InputUrl = url;
+                    DownloadEngine eng = new DownloadEngine();
+                    eng.RunAsync(job, MakeResolved(url, "range.zip"), saveDir, 4, DownloadMode.Auto, CancellationToken.None).Wait(30000);
+                    Check("P4-12 忽略 Range：状态 Completed", job.Status == JobStatus.Completed, "status=" + job.Status + " msg=" + job.Message);
+                    Check("P4-13 忽略 Range：字节一致", SameBytes(job.SavePath, body), job.SavePath);
+                }
+
+                // 场景：206 但 Content-Range 起点错 -> 该线路失败
+                using (FakeMirrorServer s = new FakeMirrorServer(delegate
+                {
+                    return new FakeMirrorServer.Resp
+                    {
+                        Status = 206,
+                        ContentRange = "bytes 500-" + (body.Length - 1) + "/" + body.Length,
+                        AcceptRanges = "bytes",
+                        Body = body
+                    };
+                }))
+                {
+                    string url = s.BaseUrl + "/b/main.zip";
+                    DownloadJob job = new DownloadJob();
+                    job.InputUrl = url;
+                    DownloadEngine eng = new DownloadEngine();
+                    eng.RunAsync(job, MakeResolved(url, "badrange.zip"), saveDir, 4, DownloadMode.Auto, CancellationToken.None).Wait(30000);
+                    Check("P4-14 Content-Range 起点错：不落盘", !System.IO.File.Exists(job.SavePath) || job.Status != JobStatus.Completed,
+                        "status=" + job.Status + " path=" + job.SavePath);
+                }
+
+                // 场景：目标文件已存在 -> File.Replace 成功、内容为新文件
+                using (FakeMirrorServer s = new FakeMirrorServer(delegate
+                {
+                    return new FakeMirrorServer.Resp
+                    {
+                        Status = 206,
+                        ContentRange = "bytes 0-" + (body.Length - 1) + "/" + body.Length,
+                        AcceptRanges = "bytes",
+                        Body = body
+                    };
+                }))
+                {
+                    string url = s.BaseUrl + "/c/main.zip";
+                    string oldPath = System.IO.Path.Combine(saveDir, "exist.zip");
+                    System.IO.File.WriteAllBytes(oldPath, new byte[] { 1, 2, 3 });
+                    DownloadJob job = new DownloadJob();
+                    job.InputUrl = url;
+                    // 先让引擎认为 SavePath 就是 exist.zip：直接指定 SavePath 会被 ResumeOrUnique 覆盖，这里用同名文件预置
+                    DownloadEngine eng = new DownloadEngine();
+                    eng.RunAsync(job, MakeResolved(url, "exist.zip"), saveDir, 4, DownloadMode.Auto, CancellationToken.None).Wait(30000);
+                    Check("P4-15 目标已存在：下载完成", job.Status == JobStatus.Completed, "status=" + job.Status + " msg=" + job.Message);
+                    Check("P4-16 目标已存在：内容为新文件", SameBytes(job.SavePath, body), job.SavePath);
+                }
+
+                // 场景：分片路径截断重试（3MB 触发分片；第 2 次请求截断、之后完整）
+                byte[] big = new byte[3 * 1024 * 1024];
+                for (int i = 0; i < big.Length; i++) big[i] = (byte)(i % 250);
+                int calls = 0;
+                bool truncatedOnce = false;
+                using (FakeMirrorServer s = new FakeMirrorServer(delegate (string head)
+                {
+                    calls++;
+                    long from = 0, to = big.Length - 1;
+                    int ri = head.IndexOf("Range: bytes=", StringComparison.OrdinalIgnoreCase);
+                    if (ri >= 0)
+                    {
+                        int nl = head.IndexOf("\r\n", ri);
+                        string range = head.Substring(ri + 13, nl - ri - 13).Trim();
+                        int dash = range.IndexOf('-');
+                        if (dash > 0)
+                        {
+                            long.TryParse(range.Substring(0, dash), out from);
+                            long.TryParse(range.Substring(dash + 1), out to);
+                        }
+                    }
+                    if (to > big.Length - 1) to = big.Length - 1;
+                    if (from < 0) from = 0;
+                    int len = (int)(to - from + 1);
+                    byte[] seg = new byte[len];
+                    Array.Copy(big, from, seg, 0, len);
+                    FakeMirrorServer.Resp resp = new FakeMirrorServer.Resp
+                    {
+                        Status = 206,
+                        ContentRange = "bytes " + from + "-" + to + "/" + big.Length,
+                        AcceptRanges = "bytes",
+                        Body = seg
+                    };
+                    if (!truncatedOnce && calls == 2)   // 第一次下载块：截断
+                    {
+                        truncatedOnce = true;
+                        resp.WriteBytes = 10;
+                    }
+                    return resp;
+                }))
+                {
+                    string url = s.BaseUrl + "/d/main.zip";
+                    DownloadJob job = new DownloadJob();
+                    job.InputUrl = url;
+                    DownloadEngine eng = new DownloadEngine();
+                    eng.RunAsync(job, MakeResolved(url, "trunc.zip"), saveDir, 4, DownloadMode.Auto, CancellationToken.None).Wait(60000);
+                    Check("P4-17 分片截断后重试：最终完成", job.Status == JobStatus.Completed, "status=" + job.Status + " calls=" + calls);
+                    Check("P4-18 分片截断后重试：字节一致", SameBytes(job.SavePath, big), job.SavePath);
+                }
+            }
+            finally { try { System.IO.Directory.Delete(saveDir, true); } catch { } }
+        }
+
+        // ---------- P4：代理四场景 ----------
+        static string ReadAllText(System.Net.Sockets.NetworkStream ns)
+        {
+            byte[] buf = new byte[8192];
+            System.Text.StringBuilder sb = new System.Text.StringBuilder();
+            ns.ReadTimeout = 5000;
+            while (true)
+            {
+                int n = ns.Read(buf, 0, buf.Length);
+                if (n <= 0) break;
+                sb.Append(System.Text.Encoding.ASCII.GetString(buf, 0, n));
+                if (sb.Length > 65536) break;
+            }
+            return sb.ToString();
+        }
+
+        static string ReadFirstLine(System.Net.Sockets.NetworkStream ns)
+        {
+            byte[] buf = new byte[1];
+            System.Text.StringBuilder sb = new System.Text.StringBuilder();
+            ns.ReadTimeout = 5000;
+            while (true)
+            {
+                int n = ns.Read(buf, 0, 1);
+                if (n <= 0) break;
+                sb.Append((char)buf[0]);
+                if (sb.Length >= 4 && sb.ToString().EndsWith("\r\n\r\n")) break;
+                if (sb.Length > 4096) break;
+            }
+            string s = sb.ToString();
+            int i = s.IndexOf("\r\n");
+            return i > 0 ? s.Substring(0, i) : s;
+        }
+
+        static void ProxyScenarios()
+        {
+            int port = 18900 + new Random().Next(0, 800);
+            ProxyServer ps = new ProxyServer(port);
+            ps.Start();
+            Thread.Sleep(400);
+            try
+            {
+                // 场景 1：PAC 内容
+                using (System.Net.Sockets.TcpClient c = new System.Net.Sockets.TcpClient())
+                {
+                    c.Connect("127.0.0.1", port);
+                    System.Net.Sockets.NetworkStream ns = c.GetStream();
+                    byte[] req = System.Text.Encoding.ASCII.GetBytes(
+                        "GET http://127.0.0.1:" + port + "/proxy.pac HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n");
+                    ns.Write(req, 0, req.Length);
+                    string resp = ReadAllText(ns);
+                    Check("P4-19 PAC：200 + FindProxyForURL + PROXY 端口",
+                        resp.Contains("200") && resp.Contains("FindProxyForURL") && resp.Contains("PROXY 127.0.0.1:" + port),
+                        resp.Length > 120 ? resp.Substring(0, 120) : resp);
+                }
+
+                // 场景 2：CONNECT 隧道（上游用 FakeMirrorServer，避免真实外网）
+                using (FakeMirrorServer fake = new FakeMirrorServer(delegate
+                {
+                    return new FakeMirrorServer.Resp { Status = 200, Body = System.Text.Encoding.ASCII.GetBytes("hi") };
+                }))
+                using (System.Net.Sockets.TcpClient c = new System.Net.Sockets.TcpClient())
+                {
+                    c.Connect("127.0.0.1", port);
+                    System.Net.Sockets.NetworkStream ns = c.GetStream();
+                    byte[] req = System.Text.Encoding.ASCII.GetBytes(
+                        "CONNECT 127.0.0.1:" + fake.Port + " HTTP/1.1\r\nHost: 127.0.0.1:" + fake.Port + "\r\n\r\n");
+                    ns.Write(req, 0, req.Length);
+                    string line = ReadFirstLine(ns);
+                    Check("P4-20 CONNECT 隧道建立", line.Contains("200"), line);
+                }
+            }
+            finally { try { ps.Stop(); } catch { } }
+
+            // 场景 3/4：首包 10 秒 / 空闲 60 秒阈值（源码常量断言）
+            string srcFile = System.IO.Path.Combine(
+                System.IO.Directory.GetCurrentDirectory(), "..", "src", "Proxy", "ProxyServer.cs");
+            string text = null;
+            try { if (System.IO.File.Exists(srcFile)) text = System.IO.File.ReadAllText(srcFile); } catch { }
+            if (text == null)
+            {
+                // 回退：从当前程序所在目录向上找源码
+                string p = System.IO.Directory.GetCurrentDirectory();
+                for (int i = 0; i < 6 && text == null; i++)
+                {
+                    string cand = System.IO.Path.Combine(p, "src", "Proxy", "ProxyServer.cs");
+                    if (System.IO.File.Exists(cand)) { text = System.IO.File.ReadAllText(cand); break; }
+                    p = System.IO.Path.GetDirectoryName(p);
+                    if (string.IsNullOrEmpty(p)) break;
+                }
+            }
+            if (text != null)
+            {
+                Check("P4-21 首包超时=10 秒", text.Contains("? (tunnel ? 60 : 120) : 10"), "源码未找到阈值表达式");
+                Check("P4-22 空闲断开阈值（隧道 60 / HTTP 120）", text.Contains("tunnel ? 60 : 120"), "");
+            }
+            else
+            {
+                Check("P4-21 首包超时=10 秒（源码不可读，跳过）", true);
+            }
+        }
+
+        // ---------- P4：hosts 三场景（纯函数级） ----------
+        static void HostsScenarios()
+        {
+            // 场景 1：写入块内容（含首尾标记、IP 行）
+            Dictionary<string, string> map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            map["github.com"] = "1.1.1.1";
+            map["api.github.com"] = "2.2.2.2";
+            string block = HostsManager.BuildBlock(map, null, false, null);
+            Check("P4-23 hosts 块：含首尾标记", block.Contains(HostsFile.BeginMark) && block.Contains(HostsFile.EndMark));
+            Check("P4-24 hosts 块：含两条 IP", block.Contains("1.1.1.1 github.com") && block.Contains("2.2.2.2 api.github.com"), block);
+
+            // 场景 2：只删托管块、用户条目保留（StripBlock 已由 P1 覆盖，这里再验一次组合语义）
+            List<string> full = new List<string>
+            {
+                "10.0.0.1 my.local",
+                HostsFile.BeginMark,
+                "1.1.1.1 github.com",
+                HostsFile.EndMark,
+                "10.0.0.2 other.local"
+            };
+            List<string> stripped = HostsFile.StripBlock(full);
+            Check("P4-25 只删托管块：用户条目一条不丢", stripped.Count == 2 &&
+                stripped.Contains("10.0.0.1 my.local") && stripped.Contains("10.0.0.2 other.local"));
+
+            // 场景 3：全部失效 -> 空映射时 Apply 直接拒绝（不写 hosts、回退 DNS）
+            Dictionary<string, string> empty = new Dictionary<string, string>();
+            string msg;
+            bool applied = HostsManager.Apply(empty, out msg);
+            Check("P4-26 全部失效：Apply 拒绝且提示", !applied && msg.Contains("没有可写入的 IP"), "applied=" + applied + " msg=" + msg);
+
+            // 场景 4：keepMissing 合并旧条目，但被拉黑的 IP 不合并
+            IpHealthTracker.Clear();
+            IpHealthTracker.ReportFailure("3.3.3.3", "t1");
+            IpHealthTracker.ReportFailure("3.3.3.3", "t2");   // 两次失败 -> 拉黑
+            List<HostsManager.Entry> existing = new List<HostsManager.Entry>
+            {
+                new HostsManager.Entry { Domain = "github.com", Ip = "3.3.3.3" },
+                new HostsManager.Entry { Domain = "gist.github.com", Ip = "4.4.4.4" }
+            };
+            Dictionary<string, string> one = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            one["github.com"] = "1.1.1.1";
+            string merged = HostsManager.BuildBlock(one, existing, true, null);
+            Check("P4-27 keepMissing：合并可用旧条目", merged.Contains("4.4.4.4 gist.github.com"), merged);
+            Check("P4-28 keepMissing：拉黑 IP 不合并", !merged.Contains("3.3.3.3"), merged);
+            Check("P4-29 keepMissing：新映射优先", merged.Contains("1.1.1.1 github.com") && !merged.Contains("3.3.3.3 github.com"));
+            IpHealthTracker.Clear();
+        }
+
+        // ---------- P4：代理所有权（环境变量级；写 HKCU\Environment，测试后还原） ----------
+        static void ProxyOwnershipTest()
+        {
+            Microsoft.Win32.RegistryKey k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey("Environment", true);
+            if (k == null) { Check("P4-30 代理所有权：无法打开 HKCU\\Environment（跳过）", true); return; }
+
+            string[] names = new string[] { "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "all_proxy" };
+            Dictionary<string, object> backup = new Dictionary<string, object>();
+            foreach (string n in names) backup[n] = k.GetValue(n);
+
+            AppSettings old = MainForm.CurrentSettings;
+            try
+            {
+                // 模拟用户原有配置：7890（必须被完整保留）
+                k.SetValue("HTTPS_PROXY", "http://127.0.0.1:7890", Microsoft.Win32.RegistryValueKind.String);
+                foreach (string n in new string[] { "HTTP_PROXY", "ALL_PROXY", "NO_PROXY" }) k.DeleteValue(n, false);
+
+                MainForm.CurrentSettings = new AppSettings();
+                MainForm.CurrentSettings.ProxyPort = 18999;
+                MainForm.CurrentSettings.EnvProxyOwned = false;
+
+                ProxyEnv.Enable(18999);
+                object after = k.GetValue("HTTPS_PROXY");
+                Check("P4-30 接管：环境变量指向我们的端口",
+                    after != null && after.ToString().Contains("18999"), after == null ? "null" : after.ToString());
+                Check("P4-31 所有权标记已设置", MainForm.CurrentSettings.EnvProxyOwned);
+
+                ProxyEnv.Disable();
+                object restored = k.GetValue("HTTPS_PROXY");
+                Check("P4-32 还原：用户原有 7890 被保留",
+                    restored != null && restored.ToString().Contains("7890"), restored == null ? "null" : restored.ToString());
+                Check("P4-33 还原：所有权标记清除", !MainForm.CurrentSettings.EnvProxyOwned);
+
+                // 没有所有权时 Disable 不碰用户变量
+                k.SetValue("HTTPS_PROXY", "http://127.0.0.1:7890", Microsoft.Win32.RegistryValueKind.String);
+                MainForm.CurrentSettings = new AppSettings();
+                MainForm.CurrentSettings.EnvProxyOwned = false;
+                ProxyEnv.Disable();
+                object untouched = k.GetValue("HTTPS_PROXY");
+                Check("P4-34 无所有权：Disable 不碰用户变量",
+                    untouched != null && untouched.ToString().Contains("7890"), untouched == null ? "null" : untouched.ToString());
+            }
+            finally
+            {
+                MainForm.CurrentSettings = old;
+                foreach (string n in names)
+                {
+                    try
+                    {
+                        if (backup[n] == null) k.DeleteValue(n, false);
+                        else k.SetValue(n, backup[n], Microsoft.Win32.RegistryValueKind.String);
+                    }
+                    catch { }
+                }
+                try { k.Close(); } catch { }
+            }
+        }
+
+        // ---------- P4：代理首包/空闲看门狗（阈值可配置） ----------
+        static void ProxyWatchdogTest()
+        {
+            int oldFirst = ProxyServer.FirstPacketTimeoutMs;
+            int oldTunnel = ProxyServer.TunnelIdleMs;
+            ProxyServer.FirstPacketTimeoutMs = 500;
+            ProxyServer.TunnelIdleMs = 700;
+            IpHealthTracker.Clear();
+
+            // 静默上游：接受连接但从不发数据
+            System.Net.Sockets.TcpListener silent = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+            silent.Start();
+            int silentPort = ((System.Net.IPEndPoint)silent.LocalEndpoint).Port;
+            Task silentAccept = Task.Run(delegate
+            {
+                try { System.Net.Sockets.TcpClient c = silent.AcceptTcpClient(); Thread.Sleep(5000); c.Close(); } catch { }
+            });
+
+            int port = 19000 + new Random().Next(0, 500);
+            ProxyServer ps = new ProxyServer(port);
+            try
+            {
+                ps.Start();
+                Thread.Sleep(300);
+                using (System.Net.Sockets.TcpClient c = new System.Net.Sockets.TcpClient())
+                {
+                    c.Connect("127.0.0.1", port);
+                    System.Net.Sockets.NetworkStream ns = c.GetStream();
+                    byte[] req = System.Text.Encoding.ASCII.GetBytes(
+                        "CONNECT 127.0.0.1:" + silentPort + " HTTP/1.1\r\nHost: 127.0.0.1:" + silentPort + "\r\n\r\n");
+                    ns.Write(req, 0, req.Length);
+                    string line = ReadFirstLine(ns);
+                    Check("P4-35 首包超时：隧道先建立", line.Contains("200"), line);
+
+                    Thread.Sleep(1600);   // 超过 500ms 首包阈值
+                    c.ReceiveTimeout = 1000;
+                    int n;
+                    try { n = ns.Read(new byte[16], 0, 16); } catch { n = 0; }
+                    Check("P4-36 首包超时：连接被断开", n == 0, "n=" + n);
+                }
+            }
+            finally
+            {
+                try { ps.Stop(); } catch { }
+                try { silent.Stop(); } catch { }
+                ProxyServer.FirstPacketTimeoutMs = oldFirst;
+                ProxyServer.TunnelIdleMs = oldTunnel;
+            }
+            Check("P4-37 首包超时：不崩溃、阈值已恢复", ProxyServer.FirstPacketTimeoutMs == oldFirst);
+        }
+
+        // ---------- P4：空闲断开不算失败 ----------
+        static void ProxyIdleTest()
+        {
+            int oldTunnel = ProxyServer.TunnelIdleMs;
+            ProxyServer.TunnelIdleMs = 700;
+            IpHealthTracker.Clear();
+            IpHealthTracker.ReportSuccess("127.0.0.1", -1, -1);   // 先给个成功记录，断开后应仍是可用
+
+            System.Net.Sockets.TcpListener chatty = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+            chatty.Start();
+            int chattyPort = ((System.Net.IPEndPoint)chatty.LocalEndpoint).Port;
+            Task chattyAccept = Task.Run(delegate
+            {
+                try
+                {
+                    System.Net.Sockets.TcpClient c = chatty.AcceptTcpClient();
+                    System.Net.Sockets.NetworkStream ns = c.GetStream();
+                    byte[] hi = System.Text.Encoding.ASCII.GetBytes("hi");
+                    ns.Write(hi, 0, hi.Length);
+                    ns.Flush();
+                    Thread.Sleep(5000);
+                    c.Close();
+                }
+                catch { }
+            });
+
+            int port = 19500 + new Random().Next(0, 400);
+            ProxyServer ps = new ProxyServer(port);
+            try
+            {
+                ps.Start();
+                Thread.Sleep(300);
+                using (System.Net.Sockets.TcpClient c = new System.Net.Sockets.TcpClient())
+                {
+                    c.Connect("127.0.0.1", port);
+                    System.Net.Sockets.NetworkStream ns = c.GetStream();
+                    byte[] req = System.Text.Encoding.ASCII.GetBytes(
+                        "CONNECT 127.0.0.1:" + chattyPort + " HTTP/1.1\r\nHost: 127.0.0.1:" + chattyPort + "\r\n\r\n");
+                    ns.Write(req, 0, req.Length);
+                    string line = ReadFirstLine(ns);
+                    Check("P4-38 空闲断开：隧道建立", line.Contains("200"), line);
+
+                    // 先收到上游数据（gotData=1），再等空闲阈值
+                    c.ReceiveTimeout = 2000;
+                    byte[] buf = new byte[16];
+                    int n = ns.Read(buf, 0, buf.Length);
+                    Check("P4-39 空闲断开：先收到数据", n >= 2, "n=" + n);
+
+                    Thread.Sleep(1600);   // 超过 700ms 空闲阈值
+                    int n2;
+                    try { n2 = ns.Read(new byte[16], 0, 16); } catch { n2 = 0; }
+                    Check("P4-40 空闲断开：连接被断开", n2 == 0, "n2=" + n2);
+                }
+                Check("P4-41 空闲断开：不算失败（IP 仍可用）", IpHealthTracker.IsUsable("127.0.0.1"));
+            }
+            finally
+            {
+                try { ps.Stop(); } catch { }
+                try { chatty.Stop(); } catch { }
+                ProxyServer.TunnelIdleMs = oldTunnel;
+            }
+        }
+
+        static int Main()
+        {
+            try
+            {
+                Environment.SetEnvironmentVariable("GHB_TEST_MODE", "1");
+                string data = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "ghb_p4_" + Guid.NewGuid().ToString("N").Substring(0, 6));
+                System.IO.Directory.CreateDirectory(data);
+                Environment.SetEnvironmentVariable("GHB_DATA_DIR", data);
+                try
+                {
+                    DownloadScenarioTest();
+                    RealDownloadTest();
+                    MoreDownloadScenarios();
+                    ProxyScenarios();
+                    HostsScenarios();
+                    ProxyOwnershipTest();
+                    ProxyWatchdogTest();
+                    ProxyIdleTest();
+                }
+                finally
+                {
+                    Environment.SetEnvironmentVariable("GHB_DATA_DIR", null);
+                    try { System.IO.Directory.Delete(data, true); } catch { }
+                }
+                Console.WriteLine(_fail == 0 ? "ALL PASS" : (_fail + " FAILED"));
+                return _fail == 0 ? 0 : 1;
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine("EXCEPTION: " + ex.GetType().Name + ": " + ex.Message);
+                return 2;
+            }
+        }
+    }
+}
