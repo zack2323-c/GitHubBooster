@@ -409,6 +409,14 @@ namespace GhBooster
             throw new HttpRequestException("HTTP " + code + (string.IsNullOrEmpty(hint) ? "" : "：" + hint));
         }
 
+
+        public static bool CanTrustResume(string savePath, string normalizedUrl) { return DownloadPaths.CanTrustResume(savePath, normalizedUrl); }
+        public static string ResumeOrUnique(string path, string normalizedUrl) { return DownloadPaths.ResumeOrUnique(path, normalizedUrl); }
+        public static string ComputeSha256(string path) { return DownloadPaths.ComputeSha256(path); }
+        public static string UniquePath(string path) { return DownloadPaths.UniquePath(path); }
+        static bool CanWrite(string path) { return DownloadPaths.CanWrite(path); }
+        static string DeletePartFiles(DownloadJob job) { return DownloadPaths.DeletePartFiles(job); }
+
         async Task ChunkedAsync(DownloadJob job, List<Endpoint> eps, long total, long chunk, int conns, CancellationToken ct)
         {
             await _chunked.RunAsync(job, eps, total, chunk, conns, ct).ConfigureAwait(false);
@@ -460,17 +468,6 @@ namespace GhBooster
         }
 
         /// <summary>流式计算文件 SHA256（不把整个文件读进内存）</summary>
-        public static string ComputeSha256(string path)
-        {
-            using (FileStream fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite, 1 << 20))
-            using (System.Security.Cryptography.SHA256 sha = System.Security.Cryptography.SHA256.Create())
-            {
-                byte[] hash = sha.ComputeHash(fs);
-                StringBuilder sb = new StringBuilder(hash.Length * 2);
-                for (int i = 0; i < hash.Length; i++) sb.Append(hash[i].ToString("x2"));
-                return sb.ToString();
-            }
-        }
 
         // ---------- 分片下载 ----------
 
@@ -517,26 +514,6 @@ namespace GhBooster
         /// 否则会出现"取消后重新下载 → 生成 file (2).exe，旧断点留在目录里"。
         /// </summary>
         /// <summary>删掉没下完的临时文件，返回删掉的文件名（用 / 连接）</summary>
-        static string DeletePartFiles(DownloadJob job)
-        {
-            List<string> done = new List<string>();
-            if (string.IsNullOrEmpty(job.SavePath)) return "";
-
-            string part = job.SavePath + ".part";
-            string ghdl = job.SavePath + ".ghdl";
-                foreach (string p in new string[] { part, ghdl })
-                {
-                    bool existed = File.Exists(p);
-                    string delErr;
-                    if (!Util.DeleteWithRetry(p, out delErr))
-                    {
-                        if (!string.IsNullOrEmpty(delErr)) Util.Log("删除文件失败: " + p + " — " + delErr);
-                        continue;
-                    }
-                    if (existed) { done.Add(Path.GetFileName(p)); Util.Log("已删除临时文件：" + p); }
-                }
-            return string.Join(" / ", done.ToArray());
-        }
 
         /// <summary>
         /// 判断某个 .part 残片能不能接着用。
@@ -549,94 +526,10 @@ namespace GhBooster
         /// 一个来路不明的残片（别的任务留下的、上次下的别的文件）会被当作续传起点，
         /// 拼出来的文件长度刚好对得上，Finalize 只校验长度，于是"下载完成但内容是坏的"。
         /// </summary>
-        public static bool CanTrustResume(string savePath, string normalizedUrl)
-        {
-            try
-            {
-                string part = savePath + ".part";
-                string ghdl = savePath + ".ghdl";
-                if (!File.Exists(part) || !File.Exists(ghdl)) return false;
 
-                Sidecar sc = SidecarStore.Load(ghdl);
-                if (sc == null || string.IsNullOrEmpty(sc.url)) return false;
-                return string.Equals(sc.url, normalizedUrl, StringComparison.OrdinalIgnoreCase);
-            }
-            catch { return false; }
-        }
-
-        public static string ResumeOrUnique(string path, string normalizedUrl)
-        {
-            try
-            {
-                if (CanTrustResume(path, normalizedUrl))
-                {
-                    Util.Log("复用已有断点续传：" + path);
-                    return path;
-                }
-
-                // 有 .part 但断点不可信（没有 .ghdl，或 URL 对不上）：
-                // 绝对不能原地续传，必须换一个新名字，让脏残片留在原地由用户自己处理。
-                string part = path + ".part";
-                if (File.Exists(part))
-                {
-                    string altDirty = UniquePath(path);
-                    Util.Log("发现无主的 .part 残片（" + Path.GetFileName(part) +
-                             "），改用新文件名：" + Path.GetFileName(altDirty));
-                    return altDirty;
-                }
-            }
-            catch { }
-
-            // 目标文件被别的程序占着（杀软扫描、资源管理器预览、另一个下载器）时，
-            // 硬上会抛"对路径的访问被拒绝"。这里先探一下能不能写，
-            // 不能写就直接换名，任务继续跑而不是整单失败。
-            if (CanWrite(path))
-                return path;
-
-            string alt = UniquePath(path);
-            Util.Log("目标文件被占用，改用：" + Path.GetFileName(alt));
-            return alt;
-        }
 
         /// <summary>试探目标路径是否可写（不改动已有文件，只在目录里建一个探针）</summary>
-        static bool CanWrite(string path)
-        {
-            try
-            {
-                if (File.Exists(path))
-                {
-                    using (FileStream fs = new FileStream(path, FileMode.Open,
-                                                          FileAccess.Write, FileShare.ReadWrite))
-                    {
-                        return true;
-                    }
-                }
-                string dir = Path.GetDirectoryName(path);
-                if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir)) return false;
-                string probe = Path.Combine(dir, ".ghb_probe_" + Guid.NewGuid().ToString("N").Substring(0, 8));
-                using (FileStream fs = new FileStream(probe, FileMode.CreateNew,
-                                                      FileAccess.Write, FileShare.None)) { }
-                try { File.Delete(probe); } catch { }
-                return true;
-            }
-            catch (UnauthorizedAccessException) { return false; }
-            catch (IOException) { return false; }
-            catch { return true; }
-        }
 
-        public static string UniquePath(string path)
-        {
-            if (!File.Exists(path) && !File.Exists(path + ".part")) return path;
-            string dir = Path.GetDirectoryName(path);
-            string name = Path.GetFileNameWithoutExtension(path);
-            string ext = Path.GetExtension(path);
-            for (int i = 2; i < 9999; i++)
-            {
-                string p = Path.Combine(dir, name + " (" + i + ")" + ext);
-                if (!File.Exists(p) && !File.Exists(p + ".part")) return p;
-            }
-            return path;
-        }
 
         internal void Report(DownloadJob job)
         {
