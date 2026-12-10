@@ -10,7 +10,25 @@ $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
 
 if ([string]::IsNullOrEmpty($Baseline)) {
-    $Baseline = Join-Path (Split-Path -Parent $PSCommandPath) 'screenshots\baseline_1_0'
+    # 按当前截图的实际尺寸自动匹配基线档位（1.0 / 1.25 / 1.5），
+    # 这样 150% 缩放的机器会用 baseline_1_5，而不是被误判为「尺寸不同」。
+    $shotsRoot = Join-Path (Split-Path -Parent $PSCommandPath) 'screenshots'
+    $probe = Get-ChildItem $Current -Filter '*.png' -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($probe -ne $null) {
+        $img0 = New-Object System.Drawing.Bitmap($probe.FullName)
+        $w0 = $img0.Width
+        $img0.Dispose()
+        foreach ($d in (Get-ChildItem $shotsRoot -Directory -Filter 'baseline_*')) {
+            $f0 = Get-ChildItem $d.FullName -Filter '*.png' -ErrorAction SilentlyContinue | Select-Object -First 1
+            if ($f0 -eq $null) { continue }
+            $img1 = New-Object System.Drawing.Bitmap($f0.FullName)
+            $w1 = $img1.Width
+            $img1.Dispose()
+            if ($w1 -eq $w0) { $Baseline = $d.FullName; break }
+        }
+    }
+    if ([string]::IsNullOrEmpty($Baseline)) { $Baseline = Join-Path $shotsRoot 'baseline_1_0' }
+    Write-Output ("自动匹配基线: " + (Split-Path -Leaf $Baseline))
 }
 
 if (-not (Test-Path $Current)) { Write-Output ("当前截图目录不存在: " + $Current); exit 1 }

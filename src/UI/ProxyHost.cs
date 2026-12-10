@@ -126,7 +126,7 @@ namespace GhBooster
                             st.BackupProxyOverride = (k.GetValue("ProxyOverride") as string) ?? "";
                             st.ProxyBackupValid = true;
                             st.ProxyOwned = true;
-                            try { SettingsStore.Save(st); } catch { }
+                            try { SettingsService.Save(st); } catch { }
                             Util.Log("代理所有权：接管系统代理（原 ProxyEnable=" + st.BackupProxyEnable
                                      + ", ProxyServer=" + (st.BackupProxyServer.Length > 0 ? st.BackupProxyServer : "(空)")
                                      + ", AutoConfigURL=" + (st.BackupAutoConfigURL.Length > 0 ? st.BackupAutoConfigURL : "(空)") + "）");
@@ -156,7 +156,7 @@ namespace GhBooster
 
                         st.ProxyOwned = false;
                         st.ProxyBackupValid = false;
-                        try { SettingsStore.Save(st); } catch { }
+                        try { SettingsService.Save(st); } catch { }
                         Util.Log("代理所有权：已还原用户原有系统代理");
 
                         if (!string.IsNullOrEmpty(st.BackupAutoConfigURL))
@@ -282,7 +282,7 @@ namespace GhBooster
             try { MainForm.SetSystemProxy(false); } catch { }
             try { main.Settings.SetSystemProxy = false; main.Settings.ProxyEnabled = false; } catch { }
             try { if (ProxyEnv.IsEnabled) ProxyEnv.Disable(); } catch { }
-            try { SettingsStore.Save(main.Settings); } catch { }
+            try { SettingsService.Save(main.Settings); } catch { }
             try { if (_poolTimer != null) _poolTimer.Stop(); } catch { }   // 代理关掉后不再定时刷池
         }
     }

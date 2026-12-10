@@ -80,7 +80,7 @@ public void SetAutoHosts(bool on, Action onDone = null, bool forceReProbe = fals
             // 没有托管块时 Remove 会立刻返回（这条已经做了），
             // 有托管块的情况必须放到后台线程。
             _main.Settings.AutoHosts = false;
-            SettingsStore.Save(_main.Settings);
+            SettingsService.Save(_main.Settings);
 
             string msg;
             if (!HostsManager.IsApplied())
@@ -109,7 +109,7 @@ public void SetAutoHosts(bool on, Action onDone = null, bool forceReProbe = fals
         }
 
         _main.Settings.AutoHosts = true;
-        SettingsStore.Save(_main.Settings);
+        SettingsService.Save(_main.Settings);
         try { _hostsPipeline.Reset(); } catch { }   // P3：重新开启时清除取消标记
         _main.Toast("正在测速并写入 hosts…（需要管理员权限）");
 
@@ -584,7 +584,7 @@ public void CancelHostsPipeline()
     try { _hostsPipeline.Cancel(); } catch { }   // P3：统一取消语义
     if (_hostsTimer != null) { _hostsTimer.Dispose(); _hostsTimer = null; }
     _main.Settings.AutoHosts = false;
-    SettingsStore.Save(_main.Settings);
+    SettingsService.Save(_main.Settings);
     Util.Log("hosts 优选：已取消在飞任务（不修改 hosts）");
 }
 

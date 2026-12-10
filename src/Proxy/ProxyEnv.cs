@@ -114,7 +114,7 @@ namespace GhBooster
                         s.BackupEnvNoProxyExisted = k.GetValue(NoProxyKey) != null;
                         s.BackupEnvNoProxy = Exc(k, NoProxyKey);
                         s.EnvProxyOwned = true;
-                        try { SettingsStore.Save(s); } catch { }
+                        try { SettingsService.Save(s); } catch { }
 
                         Util.Log("已备份用户原有环境变量（HTTPS_PROXY=" +
                                  (s.BackupEnvHttpsExisted ? s.BackupEnvHttps : "(空)") + "）");
@@ -177,7 +177,7 @@ namespace GhBooster
                 }
 
                 s.EnvProxyOwned = false;
-                try { SettingsStore.Save(s); } catch { }
+                try { SettingsService.Save(s); } catch { }
 
                 Broadcast();
                 Util.Log("已还原用户代理环境变量");

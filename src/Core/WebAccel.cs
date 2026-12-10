@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 
 namespace GhBooster
@@ -185,6 +185,8 @@ namespace GhBooster
     }
 
     /// <summary>默认效果实现：委托现有 UI/代理/hosts 逻辑（保持旧行为；P3 后续把调用点接过来）。</summary>
+    // 复核结论：当前生产未实例化本类（页面侧用 PageAccel.PageAccelWebEffects）。
+    // 保留原因：状态机在无 UI 场景（测试/命令行）需要默认落地实现；若确认不再需要可整类删除。
     public sealed class DefaultWebAccelEffects : IWebAccelEffects
     {
         public static readonly DefaultWebAccelEffects Instance = new DefaultWebAccelEffects();
@@ -224,7 +226,7 @@ namespace GhBooster
         }
         public void SaveSettings()
         {
-            try { if (MainForm.CurrentSettings != null) SettingsStore.Save(MainForm.CurrentSettings); } catch { }
+            try { if (MainForm.CurrentSettings != null) SettingsService.Save(MainForm.CurrentSettings); } catch { }
         }
     }
 }

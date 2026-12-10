@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 using System.Threading;
@@ -407,6 +407,11 @@ namespace GhBooster.Tests
             string srcFile = System.IO.Path.Combine(
                 System.IO.Directory.GetCurrentDirectory(), "..", "src", "Proxy", "ProxyServer.cs");
             string text = null;
+            string srcDirEnv = Environment.GetEnvironmentVariable("GHB_SRC_DIR");
+            if (!string.IsNullOrEmpty(srcDirEnv)) {
+                string direct = System.IO.Path.Combine(srcDirEnv, "Proxy", "ProxyServer.cs");
+                if (System.IO.File.Exists(direct)) text = System.IO.File.ReadAllText(direct);
+            }
             try { if (System.IO.File.Exists(srcFile)) text = System.IO.File.ReadAllText(srcFile); } catch { }
             if (text == null)
             {
@@ -422,12 +427,12 @@ namespace GhBooster.Tests
             }
             if (text != null)
             {
-                Check("P4-21 首包超时=10 秒", text.Contains("? (tunnel ? 60 : 120) : 10"), "源码未找到阈值表达式");
-                Check("P4-22 空闲断开阈值（隧道 60 / HTTP 120）", text.Contains("tunnel ? 60 : 120"), "");
+                Check("P4-21 首包超时默认 10 秒", text.Contains("FirstPacketTimeoutMs = 10000"), "源码未找到 FirstPacketTimeoutMs=10000");
+                Check("P4-22 空闲阈值默认（隧道 60 / HTTP 120）", text.Contains("TunnelIdleMs = 60000") && text.Contains("HttpIdleMs = 120000"), "源码未找到 TunnelIdleMs/HttpIdleMs 默认值");
             }
             else
             {
-                Check("P4-21 首包超时=10 秒（源码不可读，跳过）", true);
+                Check("P4-21 首包超时=10 秒（源码不可读，判定失败）", false, "找不到 ProxyServer.cs，无法校验阈值");
             }
         }
 

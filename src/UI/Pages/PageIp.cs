@@ -7,7 +7,9 @@ using System.Windows.Forms;
 namespace GhBooster
 {
     /// <summary>
-    /// IP 优选状态页：把 hosts 里正在生效的每条记录列出来，逐个测 TCP 443。
+    /// IP 优选：hosts 里生效的域名 + 实测 TCP 443 握手延迟。
+    /// 用表格而不是卡片堆叠：域名 / IP / 延迟条 / 数值四列，行间只有 1px 分隔线，
+    /// 延迟条共用 0–800ms 的轴，横向长短直接可比。
     /// </summary>
     public sealed class PageIp : PageBase
     {
@@ -17,9 +19,8 @@ namespace GhBooster
         FlatButton _btnRefresh;
         FlatButton _btnEditHosts;
         FlatButton _btnResetHosts;
-        Label _lblUpdated;
-        Label _lblBusy;
-        const string EmptyHint = "还没有写入 hosts。\r\n到「网页加速」页把加速方式选成「IP 直连」，软件会自动测速、把最快的 IP 写进 hosts。";
+        const int MaxMs = 800;
+        const string EmptyHint = "hosts 中没有本程序写入的条目\r\n在「网页加速」选择 IP 直连后，会自动测速并写入";
         string _emptyText;
         readonly List<Row> _rows = new List<Row>();
         List<HostsManager.Entry> _entries = new List<HostsManager.Entry>();
@@ -33,48 +34,74 @@ namespace GhBooster
             public bool Alive;
             public bool Pending;
             public bool Waiting;
+            bool _hover;
 
             public Row()
             {
                 SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer |
                          ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
-                Height = Theme.S(46);
+                Height = Theme.S(40);
+                BackColor = Theme.Bg;
+            }
+
+            protected override void OnMouseEnter(EventArgs e) { _hover = true; Invalidate(); base.OnMouseEnter(e); }
+            protected override void OnMouseLeave(EventArgs e) { _hover = false; Invalidate(); base.OnMouseLeave(e); }
+
+            public static void Columns(int w, out Rectangle dom, out Rectangle ip, out Rectangle lat, out Rectangle val)
+            {
+                int pad = Theme.S(12);
+                int valW = Theme.S(74);
+                int latW = Theme.S(120);
+                int ipW = Theme.S(142);
+                int x = pad + Theme.S(18);
+                int right = w - pad;
+                val = new Rectangle(right - valW, 0, valW, 0);
+                lat = new Rectangle(val.X - Theme.S(Theme.Tight) - latW, 0, latW, 0);
+                ip = new Rectangle(lat.X - Theme.S(Theme.Gutter) - ipW, 0, ipW, 0);
+                dom = new Rectangle(x, 0, Math.Max(Theme.S(100), ip.X - Theme.S(Theme.Tight) - x), 0);
             }
 
             protected override void OnPaint(PaintEventArgs e)
             {
                 Graphics g = e.Graphics;
                 g.Clear(Theme.Bg);
-                Theme.FillRound(g, new Rectangle(0, Theme.S(2), Width - 1, Height - Theme.S(6)),
-                    Theme.S(8), Theme.Card);
+                if (_hover) Theme.FillRound(g, new Rectangle(0, 1, Width - 1, Height - 2), Theme.S(4), Theme.Alpha(Theme.Hover, 120));
 
-                int w = Width;
-                TextRenderer.DrawText(g, Domain, Theme.F(10f),
-                    new Rectangle(Theme.S(18), 0, Math.Max(Theme.S(120), w - Theme.S(430)), Height), Theme.Text,
-                    TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
+                Rectangle dom, ip, lat, val;
+                Columns(Width, out dom, out ip, out lat, out val);
 
-                TextRenderer.DrawText(g, Ip, Theme.F(9.5f),
-                    new Rectangle(w - Theme.S(390), 0, Theme.S(190), Height), Theme.TextDim,
-                    TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
+                // 可达性点
+                Color status = Pending ? Theme.TextMute : (Alive ? Theme.Ok : Theme.Bad);
+                Ui.Dot(g, Theme.S(12) + Theme.S(3), Height / 2, status, Theme.S(6));
 
-                string lat;
-                Color latColor;
-                if (Pending) { lat = Waiting ? (LatencyMs >= 0 ? LatencyMs + " ms" : "待写入") : "测速中…"; latColor = Waiting ? (LatencyMs >= 0 ? Theme.TextDim : Theme.Accent) : Theme.TextFaint; }
-                else if (!Alive) { lat = "不可达"; latColor = Theme.Red; }
-                else if (LatencyMs < 0) { lat = "—"; latColor = Theme.TextFaint; }
+                Ui.Text(g, Domain, new Rectangle(dom.X, 0, dom.Width, Height), Theme.Text, UiRole.Small);
+                Ui.Text(g, Ip, new Rectangle(ip.X, 0, ip.Width, Height), Theme.TextMute, UiRole.Mono);
+
+                int ms = LatencyMs;
+                Color lc = Theme.TextMute;
+                string txt;
+                if (Pending)
+                {
+                    txt = Waiting ? "待写入" : "测速中";
+                    lc = Waiting ? Theme.TextMute : Theme.Accent;
+                }
+                else if (!Alive) { txt = "不可达"; lc = Theme.Bad; }
+                else if (ms < 0) { txt = "—"; }
                 else
                 {
-                    lat = LatencyMs + " ms";
-                    latColor = LatencyMs < 200 ? Theme.Green
-                             : LatencyMs < 600 ? Theme.Yellow : Theme.Red;
+                    txt = ms + " ms";
+                    lc = ms < 200 ? Theme.Ok : (ms < MaxMs * 0.85 ? Theme.Warn : Theme.Bad);
                 }
-                TextRenderer.DrawText(g, lat, Theme.F(9.5f),
-                    new Rectangle(w - Theme.S(180), 0, Theme.S(120), Height), latColor,
-                    TextFormatFlags.VerticalCenter | TextFormatFlags.Right | TextFormatFlags.NoPrefix);
 
-                Color dot = Pending ? Theme.TextFaint : (Alive ? Theme.Green : Theme.Red);
-                using (SolidBrush b = new SolidBrush(dot))
-                    g.FillEllipse(b, w - Theme.S(42), (Height - Theme.S(9)) / 2, Theme.S(9), Theme.S(9));
+                // 延迟条 + 数值（等宽，右对齐）
+                if (!Pending && Alive && ms > 0)
+                {
+                    Rectangle tr = new Rectangle(lat.X, (Height - Theme.S(10)) / 2, lat.Width, Theme.S(10));
+                    Chart.Latency(g, tr, ms, MaxMs, lc);
+                }
+                Ui.Text(g, txt, new Rectangle(val.X, 0, val.Width, Height), lc, UiRole.MonoSmall, Ui.Right);
+
+                Theme.Hair(g, Theme.S(12), Height - 1, Width - Theme.S(12));
             }
         }
 
@@ -82,7 +109,8 @@ namespace GhBooster
         {
             _main = main;
             Title = "IP 优选";
-            Subtitle = "当前 hosts 里生效的 GitHub 节点，以及它们的实时连通性";
+            Subtitle = "hosts 中生效的 GitHub 域名，与实时 TCP 443 握手延迟（0–" + MaxMs + " ms 轴）";
+
             _main.OnProbeProgress = delegate (string domain, string ip)
             {
                 try { BeginInvoke(new Action(delegate { ApplyProgress(domain, ip); })); } catch { }
@@ -103,62 +131,17 @@ namespace GhBooster
             // ---- 顶部卡片 ----
             _head = new Panel();
             _head.BackColor = Theme.Card;
-            _head.Location = new Point(Theme.S(36), Theme.S(ContentTop));
-            _head.Height = Theme.S(172);
-            _head.Paint += delegate (object s, PaintEventArgs e)
-            {
-                Graphics g = e.Graphics;
-                Theme.CardBox(g, _head.ClientRectangle, Theme.S(12));
-
-                TextRenderer.DrawText(g, "自动 IP 优选", Theme.F(13f, FontStyle.Bold),
-                    new Rectangle(Theme.S(26), Theme.S(20), Theme.S(220), Theme.S(30)), Theme.Text,
-                    TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
-
-            bool on = HostsManager.IsApplied() || _main.Settings.AutoHosts;
-                string badge = on ? "已开启" : "已关闭";
-                Color bc = on ? Theme.Green : Theme.TextFaint;
-                Font bf = Theme.F(9f);
-                int bw = TextRenderer.MeasureText(badge, bf).Width + Theme.S(24);
-                int titleW = TextRenderer.MeasureText("自动 IP 优选", Theme.F(13f, FontStyle.Bold)).Width;
-                Rectangle br = new Rectangle(Theme.S(26) + titleW + Theme.S(14), Theme.S(24), bw, Theme.S(24));
-                Theme.FillRound(g, br, br.Height / 2,
-                    on ? ColorTranslator.FromHtml("#12261A") : ColorTranslator.FromHtml("#1C2129"));
-                Theme.DrawRound(g, br, br.Height / 2, bc, 1);
-                TextRenderer.DrawText(g, badge, bf, br, bc,
-                    TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
-
-                TextRenderer.DrawText(g,
-                    "测速后把最快 IP 写进 hosts；每 " + MainForm.REFRESH_MINUTES +
-                    " 分钟自动更换一次。",
-                    Theme.F(9.5f), new Rectangle(Theme.S(26), Theme.S(136), _head.Width - Theme.S(52), Theme.S(24)),
-                    Theme.TextFaint, TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix |
-                    TextFormatFlags.EndEllipsis);
-            };
+            _head.Paint += delegate (object s, PaintEventArgs e) { PaintHead(e.Graphics, _head.Width); };
             Controls.Add(_head);
-
-
-            _lblUpdated = new Label();
-            _lblUpdated.AutoSize = false;
-            _lblUpdated.Font = Theme.F(9.5f);
-            _lblUpdated.ForeColor = Theme.TextDim;
-            _lblUpdated.TextAlign = ContentAlignment.MiddleLeft;
-            _lblUpdated.Location = new Point(Theme.S(88), Theme.S(62));
-            _lblUpdated.Size = Theme.S(360, 30);
-            _head.Controls.Add(_lblUpdated);
 
             _btnRefresh = new FlatButton();
             _btnRefresh.Text = "刷新 IP";
             _btnRefresh.Primary = true;
-            _btnRefresh.Width = Theme.S(132);
-            _btnRefresh.Height = Theme.S(40);
-            _btnRefresh.Location = new Point(0, Theme.S(24));
             _btnRefresh.Click += delegate { RefreshIpNow(); };
             _head.Controls.Add(_btnRefresh);
 
             _btnEditHosts = new FlatButton();
             _btnEditHosts.Text = "编辑 hosts";
-            _btnEditHosts.Width = Theme.S(120);
-            _btnEditHosts.Height = Theme.S(40);
             _head.Controls.Add(_btnEditHosts);
             _btnEditHosts.Click += delegate
             {
@@ -171,16 +154,14 @@ namespace GhBooster
             _btnResetHosts = new FlatButton();
             _btnResetHosts.Text = "还原 hosts";
             _btnResetHosts.Danger = true;
-            _btnResetHosts.Width = Theme.S(124);
-            _btnResetHosts.Height = Theme.S(40);
             _head.Controls.Add(_btnResetHosts);
             _btnResetHosts.Click += delegate
             {
                 if (MessageBox.Show(this,
-                    "这会把 hosts 文件整体恢复成 Windows 初始状态：\r\n\r\n" +
+                    "这会把 hosts 文件恢复成 Windows 初始状态：\r\n\r\n" +
                     "· 本程序写入的 GitHub 优选条目会被清掉\r\n" +
                     "· 你自己加的其他条目也会被清掉\r\n" +
-                    "· 原文件会自动备份成 hosts.bak-时间戳\r\n\r\n" +
+                    "· 原文件会先备份为 hosts.bak-时间戳\r\n\r\n" +
                     "确定要继续吗？",
                     "还原 hosts", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
 
@@ -214,75 +195,130 @@ namespace GhBooster
                 });
             };
 
-            _lblBusy = new Label();
-            _lblBusy.AutoSize = false;
-            _lblBusy.Font = Theme.F(9.5f);
-            _lblBusy.ForeColor = Theme.Accent;
-            _lblBusy.Location = new Point(Theme.S(88), Theme.S(94));
-            _lblBusy.Size = Theme.S(200, 24);
-            _lblBusy.Text = "";
-            _lblBusy.Visible = false;
-            _head.Controls.Add(_lblBusy);
-
-            // ---- 列表 ----
+            // ---- 表格 ----
             _list = new Panel();
             _list.BackColor = Theme.Bg;
             _list.AutoScroll = true;
-            Controls.Add(_list);
-
             _list.Paint += delegate (object s, PaintEventArgs e)
             {
-                // 以前判断的是"有没有条目"，条目非空但行没建出来（跨线程重建失败、
-                // 或重建中途抛异常）时，这里会直接 return —— 列表区就变成一片纯背景，
-                // 用户看不到任何解释。改成"没有行就画提示"，任何异常态都有兜底文案。
-                if (_rows != null && _rows.Count > 0) return;
+                if (_rows != null && _rows.Count > 0)
+                {
+                    DrawHeadRow(e.Graphics, _list.ClientSize.Width);
+                    return;
+                }
                 string msg = string.IsNullOrEmpty(_emptyText) ? EmptyHint : _emptyText;
-                TextRenderer.DrawText(e.Graphics, msg, Theme.F(10.5f), _list.ClientRectangle,
-                    Theme.TextDim,
-                    TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter |
-                    TextFormatFlags.NoPrefix | TextFormatFlags.WordBreak);
+                Ui.Text(e.Graphics, msg, new Rectangle(Theme.S(16), Theme.S(24), _list.ClientSize.Width - Theme.S(32), Theme.S(60)),
+                    Theme.TextMute, UiRole.Small,
+                    TextFormatFlags.HorizontalCenter | TextFormatFlags.Top | TextFormatFlags.NoPrefix | TextFormatFlags.WordBreak);
             };
+            Controls.Add(_list);
 
             Resize += delegate { DoLayout(); };
             VisibleChanged += delegate { if (Visible) RefreshAll(); };
         }
 
+        // ---------------------------------------------------------------- 顶部卡片
+
+        void PaintHead(Graphics g, int w)
+        {
+            Theme.CardBox(g, new Rectangle(0, 0, w, _head.Height), Theme.S(10));
+
+            bool on = HostsManager.IsApplied() || _main.Settings.AutoHosts;
+            string title = "自动 IP 优选";
+            Ui.Text(g, title, new Rectangle(Theme.S(Theme.CardPad), Theme.S(16), Theme.S(200), Theme.S(26)), Theme.Text, UiRole.H2);
+            int tw = Ui.Measure(title, UiRole.H2);
+            string pillText = on ? "已开启" : "已关闭";
+            int pillW = Ui.Measure(pillText, UiRole.Caption) + Theme.S(40);
+            Ui.Pill(g, new Rectangle(Theme.S(Theme.CardPad) + tw + Theme.S(12), Theme.S(19), pillW, Theme.S(20)),
+                pillText, on ? Theme.Ok : Theme.TextMute);
+
+            // 两行元数据：更新时间 / 池覆盖 / 可达情况（全部是实测值）
+            string line1 = BuildStatusLine();
+            Ui.Text(g, line1, new Rectangle(Theme.S(Theme.CardPad), Theme.S(52), w - Theme.S(Theme.CardPad * 2), Theme.S(18)),
+                Theme.TextMute, UiRole.MonoSmall);
+
+            string line2 = BuildSummaryLine();
+            if (!string.IsNullOrEmpty(line2))
+                Ui.Text(g, line2, new Rectangle(Theme.S(Theme.CardPad), Theme.S(70), w - Theme.S(Theme.CardPad * 2), Theme.S(18)),
+                    Theme.TextDim, UiRole.MonoSmall);
+        }
+
+        string BuildStatusLine()
+        {
+            DateTime? upd = HostsManager.LastUpdated();
+            string s = upd.HasValue
+                ? "上次更新 " + upd.Value.ToString("MM-dd HH:mm") + " · 每 " + MainForm.REFRESH_MINUTES + " 分钟更换"
+                : "尚未写入";
+            try
+            {
+                int poolCount = IpPool.DomainCount(IpPool.DefaultMaxAgeHours);
+                double poolOldest = IpPool.OldestAgeHours();
+                if (poolCount > 0)
+                    s += " · 池 " + poolCount + "/" + HostsManager.WebDomains.Length +
+                         (poolOldest > 0 ? "（最老 " + (int)poolOldest + "h）" : "");
+            }
+            catch { }
+            return s;
+        }
+
+        /// <summary>数据对比：中位延迟 + 可达数，直接给结论，不写形容词。</summary>
+        string BuildSummaryLine()
+        {
+            if (_rows.Count == 0) return "";
+            int alive = 0;
+            List<int> vals = new List<int>();
+            foreach (Row r in _rows)
+            {
+                if (r.Pending) continue;
+                if (r.Alive && r.LatencyMs >= 0) { alive++; vals.Add(r.LatencyMs); }
+            }
+            if (vals.Count == 0) return _rows.Count + " 个域名 · 尚无可用延迟数据";
+            vals.Sort();
+            int median = vals[vals.Count / 2];
+            return _rows.Count + " 个域名 · 可达 " + alive + " · 中位 " + median + " ms · 最慢 " + vals[vals.Count - 1] + " ms";
+        }
+
+        void DrawHeadRow(Graphics g, int w)
+        {
+            Rectangle dom, ip, lat, val;
+            Row.Columns(w, out dom, out ip, out lat, out val);
+            int y = 0;
+            Ui.Text(g, "域名", new Rectangle(dom.X, y, dom.Width, Theme.S(28)), Theme.TextMute, UiRole.Caption);
+            Ui.Text(g, "IP", new Rectangle(ip.X, y, ip.Width, Theme.S(28)), Theme.TextMute, UiRole.Caption);
+            Ui.Text(g, "延迟 0–" + MaxMs + " ms", new Rectangle(lat.X, y, lat.Width + val.Width + Theme.S(8), Theme.S(28)),
+                Theme.TextMute, UiRole.Caption);
+            Theme.Hair(g, Theme.S(12), Theme.S(28), w - Theme.S(12));
+        }
+
         void DoLayout()
         {
             if (_head == null) return;
-            _head.Width = Width - Theme.S(72);
-            int right = _head.Width - Theme.S(26);
-            if (_btnRefresh != null)
-            {
-                _btnRefresh.Left = right - _btnRefresh.Width;
-                _btnRefresh.Top = Theme.S(24);
-            }
-            if (_btnResetHosts != null)
-            {
-                _btnResetHosts.Left = _btnRefresh.Left - Theme.S(10) - _btnResetHosts.Width;
-                _btnResetHosts.Top = Theme.S(24);
-            }
-            if (_btnEditHosts != null)
-            {
-                _btnEditHosts.Left = _btnResetHosts.Left - Theme.S(10) - _btnEditHosts.Width;
-                _btnEditHosts.Top = Theme.S(24);
-            }
-            if (_lblUpdated != null)
-                _lblUpdated.Width = Math.Max(Theme.S(160), _btnEditHosts.Left - Theme.S(88) - Theme.S(16));
-            _list.Location = new Point(Theme.S(36), _head.Bottom + Theme.S(16));
-            _list.Size = new Size(Width - Theme.S(72),
-                Math.Max(Theme.S(120), Height - _list.Top - Theme.S(26)));
+            int cw = Math.Max(Theme.S(320), Width - Theme.S(Theme.Gutter * 2));
+            _head.Bounds = new Rectangle(Theme.S(Theme.Gutter), Theme.S(ContentTop), cw, Theme.S(96));
+
+            int pad = Theme.S(Theme.CardPad);
+            int y = Theme.S(14);
+            int h = Theme.S(28);
+            _btnRefresh.Width = Theme.S(88); _btnRefresh.Height = h;
+            _btnRefresh.Location = new Point(cw - pad - _btnRefresh.Width, y);
+            _btnEditHosts.Width = Theme.S(100); _btnEditHosts.Height = h;
+            _btnEditHosts.Location = new Point(_btnRefresh.Left - Theme.S(Theme.Tight) - _btnEditHosts.Width, y);
+            _btnResetHosts.Width = Theme.S(100); _btnResetHosts.Height = h;
+            _btnResetHosts.Location = new Point(_btnEditHosts.Left - Theme.S(Theme.Tight) - _btnResetHosts.Width, y);
+
+            _list.Location = new Point(Theme.S(Theme.Gutter), _head.Bottom + Theme.S(Theme.Gap));
+            _list.Size = new Size(cw, Math.Max(Theme.S(120), Height - _list.Top - Theme.S(Theme.CardPad)));
             LayoutRows();
         }
 
         void LayoutRows()
         {
-            int y = 0;
+            int y = Theme.S(28);
             int w = Math.Max(Theme.S(200), _list.ClientSize.Width - Theme.S(4));
             foreach (Row r in _rows)
             {
                 r.Left = 0; r.Top = y; r.Width = w;
-                y += r.Height + Theme.S(3);
+                y += r.Height;
             }
             _list.AutoScrollMinSize = new Size(0, y);
         }
@@ -291,32 +327,25 @@ namespace GhBooster
         {
             try
             {
-                // 刷新 IP 不应该偷偷把"优选开关"打开：
-                // 用户可能只是想让代理重新选一次线路，并不想把 hosts 改掉。
                 if (!_main.Settings.AutoHosts)
                 {
-                    // 优选关着：只清代理缓存 + 刷系统 DNS，不碰 hosts
                     IpPicker.ClearAll();
-                    IpPool.Clear();          // 池作废，否则代理仍会先试旧池 IP
+                    IpPool.Clear();
                     _main.RefreshPoolNowIfProxy();
-                    HttpEngine.Reset();   // T-6：清空连接池，丢弃指向旧 IP 的连接
+                    HttpEngine.Reset();
                     FlushDns();
-                    _main.Toast("已清空线路缓存和 DNS 缓存，新连接会重新选 IP（hosts 优选未开启）");
-                    RefreshAll(true);   // 用户主动点刷新：无视节流
+                    _main.Toast("已清空线路缓存和 DNS，新连接会重新选 IP（hosts 优选未开启）");
+                    RefreshAll(true);
                     return;
                 }
 
-                // 优选开着：清缓存 + 刷 DNS + 强制全部重测（不沿用现有 IP）
-                //
-                // BUG-35：之前这个分支没有 ClearAll，IpPicker 里还留着上一次验证过的
-                // 候选，所谓"刷新 IP"只是把同一批 IP 又写一遍，按钮语义不成立。
                 IpPicker.ClearAll();
-                IpPool.Clear();       // 池作废：重测结果会重新写入，不会沿用旧 IP
-                HttpEngine.Reset();   // T-6：清空连接池，丢弃指向旧 IP 的连接
-                Task.Run(delegate { FlushDns(); });   // 后台刷 DNS，避免"刷新 IP"时窗口未响应
+                IpPool.Clear();
+                HttpEngine.Reset();
+                Task.Run(delegate { FlushDns(); });
                 _writing = true;
-                _preview = null;      // 重新刷新 = 丢掉上次的预览
-                RefreshAll();         // 立刻刷新：让"正在测速…"提示显示出来
+                _preview = null;
+                RefreshAll();
                 _main.SetAutoHosts(true, delegate
                 {
                     try
@@ -331,29 +360,14 @@ namespace GhBooster
             catch (Exception ex) { Util.Log("刷新 IP 失败: " + ex.Message); }
         }
 
-        /// <summary>
-        /// 刷新系统 DNS 缓存。
-        /// 改了 hosts / 换了 IP 之后，Windows DNS Client 的缓存还在用旧解析，
-        /// 表现就是"IP 明明换了但速度没变"，所以必须主动刷一次。
-        /// </summary>
         public static void FlushDns()
         {
             DnsRepair.FlushDns();   // 统一实现：ipconfig /flushdns
         }
 
-        /// <summary>正在写入 hosts（测速 + 提权都还没回来）</summary>
         bool _writing;
-
-
-        /// <summary>测速结果（还没写进 hosts）——先展示，让用户看到选出了什么</summary>
         List<HostsManager.Entry> _preview;
 
-        /// <summary>开始一轮优选：先摆 6 行 → 测速 → 写 hosts → 刷新。</summary>
-
-        /// <summary>
-        /// 点开优选时立刻把 6 个域名摆出来（带 hosts 里现有的 IP），
-        /// 然后才开始测速——用户先看到列表，再看速度，最后才写入。
-        /// </summary>
         void ShowInitialRows()
         {
             try
@@ -376,7 +390,7 @@ namespace GhBooster
                 for (int i = 0; i < _rows.Count; i++)
                 {
                     _rows[i].Pending = true;
-                    _rows[i].Waiting = false;   // "测速中…"
+                    _rows[i].Waiting = false;
                     _rows[i].Invalidate();
                 }
                 _emptyText = null;
@@ -385,7 +399,6 @@ namespace GhBooster
             catch { }
         }
 
-        /// <summary>单个域名测速完成：填上 IP，状态保持"测速中"</summary>
         void ApplyProgress(string domain, string ip)
         {
             try
@@ -399,14 +412,11 @@ namespace GhBooster
                     r.Invalidate();
                     break;
                 }
+                if (_head != null) _head.Invalidate();
             }
             catch { }
         }
 
-        /// <summary>
-        /// 把优选出的 IP 渲染到列表（还没测延迟、没写 hosts）。
-        /// 这一步就是"先显示 IP"。
-        /// </summary>
         void ApplyPreview(List<HostsManager.Entry> list)
         {
             try
@@ -418,19 +428,16 @@ namespace GhBooster
                 for (int i = 0; i < _rows.Count; i++)
                 {
                     _rows[i].Pending = true;
-                    _rows[i].Waiting = false;   // "测速中…"（正在测延迟）
+                    _rows[i].Waiting = false;
                     _rows[i].Invalidate();
                 }
                 _emptyText = null;
                 _list.Invalidate();
-                if (_lblUpdated != null)
-                    _lblUpdated.Text = "已选出 " + list.Count + " 个 IP，正在测速…";
                 if (_head != null) _head.Invalidate();
             }
             catch { }
         }
 
-        /// <summary>延迟测完：把速度填进列表（这一步是"再测速"）</summary>
         void ApplyMeasured(List<HostsManager.Entry> list)
         {
             try
@@ -444,30 +451,23 @@ namespace GhBooster
                         _rows[i].Ip = e.Ip;
                         _rows[i].Alive = e.Alive;
                         _rows[i].LatencyMs = e.LatencyMs;
-                        _rows[i].Pending = false;   // 显示实测延迟
+                        _rows[i].Pending = false;
                         _rows[i].Invalidate();
                         break;
                     }
                 }
-                if (_lblUpdated != null)
-                    _lblUpdated.Text = "测速完成，正在写入 hosts…";
+                if (_head != null) _head.Invalidate();
             }
             catch { }
         }
 
-        /// <summary>
-        /// 定时更换 / 健康检查写入成功后调用：**原地替换**列表内容。
-        ///
-        /// 不删光所有行再重建（`BuildRows` 会闪一下空白），只按域名改 IP 和延迟：
-        /// 已有的行直接更新，新域名补行，hosts 里没有的行移除。
-        /// </summary>
+        /// <summary>定时更换 / 健康检查写入成功后原地更新，不重建控件（避免闪白）。</summary>
         void UpdateRowsInPlace(List<HostsManager.Entry> list)
         {
             try
             {
                 if (list == null) return;
 
-                // 1) 移除新列表里没有的行
                 for (int i = _rows.Count - 1; i >= 0; i--)
                 {
                     bool found = false;
@@ -479,7 +479,6 @@ namespace GhBooster
                     _rows.RemoveAt(i);
                 }
 
-                // 2) 逐行更新（缺的补上）
                 foreach (HostsManager.Entry e in list)
                 {
                     Row row = null;
@@ -505,28 +504,16 @@ namespace GhBooster
                 _list.Invalidate();
                 _emptyText = null;
                 _entries = list;
-
-                DateTime? upd = HostsManager.LastUpdated();
-                if (_lblUpdated != null && upd.HasValue)
-                    _lblUpdated.Text = "上次更新 " + upd.Value.ToString("MM-dd HH:mm") +
-                        "  ·  每 " + MainForm.REFRESH_MINUTES + " 分钟更换";
                 if (_head != null) _head.Invalidate();
             }
             catch (Exception ex) { Util.Log("原地更新 IP 列表失败: " + ex.Message); }
         }
-        /// <summary>上次开始测速的时间（用于切页节流）</summary>
+
         DateTime _lastMeasureStart = DateTime.MinValue;
-        /// <summary>两次自动测速之间至少间隔多少秒。切页频繁时避免反复测速把系统拖卡。</summary>
         const int MEASURE_THROTTLE_SECONDS = 10;
 
-        /// <summary>重新读 hosts + 测速 + 刷新界面。forceMeasure=true 时无视节流（用户点"刷新 IP"）。</summary>
         public void RefreshAll(bool forceMeasure = false)
         {
-            // 【防御】列表是控件树，必须在创建它的 UI 线程上重建。
-            // 以前 MainForm.SetAutoHosts 的完成回调在后台线程直接调到这里，
-            // BuildRows 清掉旧行后 new Row()/Controls.Add 会抛
-            // "在某个线程上创建的控件不能成为在另一个线程上创建的控件的父级"，
-            // 异常被上层 catch 吞掉 → hosts 明明写成功，列表却是一片空白。
             if (InvokeRequired)
             {
                 try { BeginInvoke(new Action(delegate { RefreshAll(forceMeasure); })); }
@@ -534,61 +521,11 @@ namespace GhBooster
                 return;
             }
             bool applied = HostsManager.IsApplied();
-            // 写入已成功：预览（"待写入"那批）必须作废，否则 RefreshAll 会一直渲染预览，
-            // 列表永远停在"待写入"、看不到延迟（这就是上一版只是表面修的原因）。
             if (applied && _preview != null) _preview = null;
-            bool wanted = _main.Settings.AutoHosts;
 
-            // 三种状态要区分开，不能一律"以 hosts 为准"：
-            //   applied=true              → 已生效，开
-            //   applied=false && _writing  → 正在写，先保持用户点开的那个状态
-            //   applied=false && !_writing → 确实没生效（写失败 / 被手动删了），关
-            //
-            // 代理和 hosts 可以同时开：走代理的程序不读 hosts，但其它程序会读。
-            // 所以开关只按"hosts 里有没有本程序的条目"显示，不再因为代理运行而显示成关。
-            // 否则会出现"开关已经变了、文字还是旧的"。
             if (_head != null) _head.Invalidate();
 
-            DateTime? upd = HostsManager.LastUpdated();
-            bool proxyRunning = _main.Proxy != null && _main.Proxy.Running;
-            if (_writing)
-            {
-                _lblUpdated.Text = "正在测速并写入 hosts…（会请求管理员权限）";
-            }
-            else if (!applied)
-            {
-                _lblUpdated.Text = wanted
-                    ? "写入失败：无管理员权限"
-                    : "hosts 未生效";
-            }
-            else if (proxyRunning && applied)
-            {
-                // 两者同时开是允许的：说清楚生效范围，而不是把开关关掉。
-                _lblUpdated.Text = "hosts 已写入：浏览器直连 hosts 里的 IP";
-            }
-            else
-            {
-                _lblUpdated.Text = upd.HasValue
-                    ? ("上次更新 " + upd.Value.ToString("MM-dd HH:mm") + "  ·  每 " + MainForm.REFRESH_MINUTES + " 分钟更换")
-                    : "已写入，但读不到时间戳";
-            }
-            // 池状态：所有模式都显示（IP 直连时也能看到覆盖数和最老年龄）
-            try
-            {
-                int poolCount = IpPool.DomainCount(IpPool.DefaultMaxAgeHours);
-                double poolOldest = IpPool.OldestAgeHours();
-                if (poolCount > 0)
-                    _lblUpdated.Text += "　·　池 " + poolCount + "/" + HostsManager.WebDomains.Length + (poolOldest > 0 ? "（最老 " + (int)poolOldest + "h）" : "");
-            }
-            catch { }
-
-            // 【预览优先】如果手里有"测速结果但还没确认写入"的预览，
-            // 就以它为准，不要用 hosts 的实际内容覆盖。
-            //
-            // 之前这里无条件 ReadEntries()，导致：
-            //   ① ApplyPreview 刚把 6 行"待写入"画出来
-            //   ② 紧接着某个 RefreshAll（切页/定时器）读到 hosts 还是空的
-            //   ③ BuildRows 清掉行 → 列表"跳出来一下又消失"
+            // 【预览优先】有"测速结果但还没确认写入"的预览时，以它为准
             if (_preview != null && _preview.Count > 0)
             {
                 _entries = _preview;
@@ -596,7 +533,7 @@ namespace GhBooster
                 for (int i = 0; i < _rows.Count; i++)
                 {
                     _rows[i].Pending = true;
-                    _rows[i].Waiting = !_writing;   // 还在写 → 待写入；写完了没成功 → 也是待写入
+                    _rows[i].Waiting = !_writing;
                     _rows[i].Invalidate();
                 }
                 _emptyText = null;
@@ -609,23 +546,16 @@ namespace GhBooster
 
             if (_entries.Count == 0)
             {
-                // 区分两种"空"：
-                //   正在测速  → 告诉用户在测，别以为卡住/列表丢了
-                //   确实没有  → 引导用户开开关
                 _emptyText = _writing
-                    ? "正在测速…\r\n" +
-                      "会对 6 个域名逐个探测候选 IP，完成后自动写入 hosts（约 5～15 秒）。\r\n" +
-                      "测速期间列表为空是正常的。"
+                    ? "正在测速…\r\n逐个探测候选 IP，完成后自动写入 hosts（约 5–15 秒）"
                     : EmptyHint;
                 _list.Invalidate();
-                _head.Invalidate();      // 胶囊状态也跟着刷新
+                _head.Invalidate();
                 return;
             }
             _emptyText = null;
             _list.Invalidate();
             _head.Invalidate();
-            // 切页 / 可见性变化都会走到这里。频繁切换时不要每次都完整测一遍，
-            // 否则 6 个域名 × 5 秒的探测会被反复触发，界面和网络都卡。
             if (!_measuring &&
                 (forceMeasure || (DateTime.Now - _lastMeasureStart).TotalSeconds >= MEASURE_THROTTLE_SECONDS))
                 MeasureAsync();
@@ -633,8 +563,6 @@ namespace GhBooster
 
         void BuildRows()
         {
-            // 【原子重建】先把新行全部建好，再一次性换掉旧行：
-            // 中途失败时旧列表还在，不会出现"行已经清空、新行又没建出来"的空白态。
             List<Row> fresh = new List<Row>();
             try
             {
@@ -661,35 +589,26 @@ namespace GhBooster
                 foreach (Row r in _rows) { try { _list.Controls.Remove(r); r.Dispose(); } catch { } }
                 _rows.Clear();
                 foreach (Row r in fresh) { try { r.Dispose(); } catch { } }
-                _emptyText = "IP 列表刷新失败，请点右上角「刷新 IP」重试。";
+                _emptyText = "IP 列表刷新失败，请点右上角「刷新 IP」重试";
                 _list.Invalidate();
             }
         }
 
         async void MeasureAsync()
         {
-            if (_measuring) return;          // 防重入
+            if (_measuring) return;
             _lastMeasureStart = DateTime.Now;
             _measuring = true;
             try
             {
-                if (_lblBusy != null) _lblBusy.Text = "测速中…";
-
-                // 【关键修复】把本次要测的那一份列表固定下来，测完也用它回填。
-                // 之前 ApplyMeasureResult 里重新取 _entries —— 如果测速期间
-                // RefreshAll 被触发（健康检查/定时器），_entries 会被替换成新对象，
-                // 那些新对象的 Alive 全是默认 false，于是列表整片显示"不可达"。
                 List<HostsManager.Entry> snapshot = new List<HostsManager.Entry>(_entries);
-
                 try
                 {
-                    // 超时从 3 秒放宽到 5 秒：链路抖动时慢 IP 经常 1~3 秒才连上，
-                    // 3 秒会把它们误判成不可达。
+                    // 超时 5 秒：链路抖动时慢 IP 常 1~3 秒才连上，3 秒会误判不可达
                     await Task.Run(delegate { HostsManager.MeasureEntries(snapshot, 5000); });
                 }
                 catch { }
 
-                // 【P1-18】回到 UI 线程再改控件。
                 if (!IsHandleCreated || IsDisposed) return;
                 try
                 {
@@ -701,15 +620,9 @@ namespace GhBooster
             finally
             {
                 _measuring = false;
-                try
-                {
-                    if (IsHandleCreated && !IsDisposed && _lblBusy != null) _lblBusy.Text = "";
-                }
-                catch { }
             }
         }
 
-        /// <summary>把测速结果写回行（必须在 UI 线程）</summary>
         void ApplyMeasureResult(List<HostsManager.Entry> snapshot)
         {
             try
@@ -724,6 +637,7 @@ namespace GhBooster
                     _rows[i].Waiting = false;
                     _rows[i].Invalidate();
                 }
+                if (_head != null) _head.Invalidate();
             }
             catch { }
         }

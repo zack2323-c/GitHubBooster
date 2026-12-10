@@ -17,54 +17,47 @@ namespace GhBooster
         FlatButton _btnClone, _btnBrowse, _btnOpenRepo;
         Toggle _tShallow, _tMirror, _tPartial;
         RichTextBox _log;
-        Label _lblGit;
+        Panel _logWrap;
+        Panel _gitLine;
         Panel _card;
 
         public PageClone(MainForm main)
         {
             _main = main;
             Title = "克隆仓库";
-            Subtitle = "内置镜像加速的 git clone，自动挑选最快线路；大仓库可开启浅克隆";
+            Subtitle = "git clone 走镜像前缀 · 浅克隆 --depth 1 · blob 过滤按需拉取";
 
             _card = new Panel();
             _card.BackColor = Theme.Card;
-            _card.Location = new Point(Theme.S(36), Theme.S(ContentTop));
-            _card.Height = Theme.S(284);
             _card.Paint += delegate (object s, PaintEventArgs e)
             {
-                Theme.CardBox(e.Graphics, _card.ClientRectangle, Theme.S(12));
+                Theme.CardBox(e.Graphics, _card.ClientRectangle, Theme.S(10));
+                Graphics g = e.Graphics;
+                int fx = Theme.S(Theme.CardPad);
+                Ui.Text(g, "仓库", new Rectangle(fx, Theme.S(24), Theme.S(Theme.LabelCol), Theme.S(40)), Theme.TextMute, UiRole.Small);
+                Ui.Text(g, "克隆到", new Rectangle(fx, Theme.S(76), Theme.S(Theme.LabelCol), Theme.S(36)), Theme.TextMute, UiRole.Small);
             };
             Controls.Add(_card);
 
-            _card.Controls.Add(Lbl("仓库地址", 26, 22, Theme.TextDim, 9.5f, 200, 26));
             _url = new FlatTextBox();
             _url.Placeholder = "https://github.com/owner/repo   或   owner/repo";
-            _url.Location = new Point(Theme.S(26), Theme.S(50));
-            _url.Height = Theme.S(46);
+            _url.Height = Theme.S(40);
+            _url.EnterKey += delegate { DoClone(); };
             _card.Controls.Add(_url);
 
             _btnClone = new FlatButton();
             _btnClone.Text = "开始克隆";
             _btnClone.Primary = true;
-            _btnClone.Width = Theme.S(146);
-            _btnClone.Height = Theme.S(46);
-            _btnClone.Location = new Point(0, Theme.S(50));
             _btnClone.Click += delegate { DoClone(); };
             _card.Controls.Add(_btnClone);
 
-            _card.Controls.Add(Lbl("克隆到", 26, 114, Theme.TextDim, 9.5f, 200, 26));
             _dir = new FlatTextBox();
-            _dir.Location = new Point(Theme.S(26), Theme.S(142));
-            _dir.Height = Theme.S(46);
             _dir.Font = Theme.F(9.5f);
+            _dir.EnterKey += delegate { SaveClonePrefs(); };
             _card.Controls.Add(_dir);
 
             _btnBrowse = new FlatButton();
             _btnBrowse.Text = "浏览";
-            _btnBrowse.Width = Theme.S(108);
-            _btnBrowse.Height = Theme.S(46);
-            _btnBrowse.Location = new Point(0, Theme.S(142));
-            _card.Controls.Add(_btnBrowse);
             _btnBrowse.Click += delegate
             {
                 using (FolderBrowserDialog d = new FolderBrowserDialog())
@@ -73,21 +66,20 @@ namespace GhBooster
                     if (d.ShowDialog(this) == DialogResult.OK) { _dir.Text = d.SelectedPath; SaveClonePrefs(); }
                 }
             };
+            _card.Controls.Add(_btnBrowse);
 
             _btnOpenRepo = new FlatButton();
             _btnOpenRepo.Text = "在网页打开";
-            _btnOpenRepo.Width = Theme.S(132);
-            _btnOpenRepo.Height = Theme.S(46);
-            _btnOpenRepo.Location = new Point(0, Theme.S(142));
-            _card.Controls.Add(_btnOpenRepo);
+            _btnOpenRepo.Ghost = true;
             _btnOpenRepo.Click += delegate
             {
                 string u = GitHelper.NormalizeRepoUrl(_url.Text);
                 if (u.Length > 0) Util.OpenUrl(u);
             };
+            _card.Controls.Add(_btnOpenRepo);
 
             // 本页独立的加速选项：克隆用「镜像加速」开关（关闭即直连 GitHub）。
-            _tMirror = AddOpt("镜像加速", "关闭则直连 GitHub", 26, 212);
+            _tMirror = AddOpt("镜像加速", "前缀重写，不经直连");
             _tMirror.On = _main.Settings.CloneUseMirror;
             _tMirror.Changed += delegate
             {
@@ -95,33 +87,48 @@ namespace GhBooster
                 SettingsStore.Save(_main.Settings);
                 _main.OnLineModeChanged();
             };
-            _tShallow = AddOpt("浅克隆", "只取最新提交，最快", 330, 212);
+            _tShallow = AddOpt("浅克隆", "--depth 1 只取最新");
             _tShallow.On = _main.Settings.CloneShallow;
-            _tPartial = AddOpt("按需下载", "blob:none，大仓用", 640, 212);
+            _tPartial = AddOpt("按需下载", "--filter=blob:none");
             _tPartial.On = _main.Settings.ClonePartial;
 
             _tShallow.Changed += delegate { _main.Settings.CloneShallow = _tShallow.On; SettingsStore.Save(_main.Settings); };
             _tPartial.Changed += delegate { _main.Settings.ClonePartial = _tPartial.On; SettingsStore.Save(_main.Settings); };
 
-            _lblGit = new Label();
-            _lblGit.AutoSize = false;
-            _lblGit.Font = Theme.F(9.5f);
-            _lblGit.ForeColor = Theme.TextFaint;
-            _lblGit.Location = new Point(Theme.S(36), Theme.S(ContentTop + 296));
-            _lblGit.Size = new Size(Theme.S(600), Theme.S(24));
-            _lblGit.TextAlign = ContentAlignment.MiddleLeft;
-            Controls.Add(_lblGit);
+            // ---- git 版本行：图标 + 等宽路径 ----
+            _gitLine = new Panel();
+            _gitLine.BackColor = Theme.Bg;
+            _gitLine.Paint += delegate (object s, PaintEventArgs e)
+            {
+                DrawGitLine(e.Graphics, _gitLine.Width);
+            };
+            Controls.Add(_gitLine);
+
+            // ---- 克隆日志：凹槽圆角底 + 等宽正文 ----
+            _logWrap = new Panel();
+            _logWrap.BackColor = Theme.Bg;
+            _logWrap.Paint += delegate (object s, PaintEventArgs e)
+            {
+                Theme.FillRound(e.Graphics, new Rectangle(0, 0, _logWrap.Width, _logWrap.Height), Theme.S(8), Theme.Sunken);
+                if (_log != null && _log.TextLength == 0)
+                {
+                    Ui.Text(e.Graphics, "克隆输出会显示在这里",
+                        new Rectangle(Theme.S(16), Theme.S(14), _logWrap.Width - Theme.S(32), Theme.S(18)),
+                        Theme.TextMute, UiRole.MonoSmall);
+                }
+            };
+            Controls.Add(_logWrap);
 
             _log = new RichTextBox();
-            _log.BackColor = ColorTranslator.FromHtml("#0A0C10");
-            _log.ForeColor = ColorTranslator.FromHtml("#C9D1D9");
-            _log.Font = new Font("Consolas", Theme.S(10f), FontStyle.Regular, GraphicsUnit.Pixel);
+            _log.BackColor = Theme.Sunken;
+            _log.ForeColor = Theme.TextDim;
+            _log.Font = Theme.M(9.5f, FontStyle.Regular);
             _log.BorderStyle = BorderStyle.None;
             _log.ReadOnly = true;
             _log.ScrollBars = RichTextBoxScrollBars.Vertical;
-            _log.Location = new Point(Theme.S(36), Theme.S(ContentTop + 330));
             _log.DetectUrls = false;
-            Controls.Add(_log);
+            _log.TextChanged += delegate { if (_logWrap != null) _logWrap.Invalidate(); };
+            _logWrap.Controls.Add(_log);
 
             Resize += delegate { DoLayout(); };
             DoLayout();
@@ -129,9 +136,24 @@ namespace GhBooster
             _dir.Text = string.IsNullOrEmpty(_main.Settings.CloneDir)
                 ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Documents", "GitHub")
                 : _main.Settings.CloneDir;
-            _dir.EnterKey += delegate { SaveClonePrefs(); };
             _url.EnterKey += delegate { DoClone(); };
+            _dir.EnterKey += delegate { SaveClonePrefs(); };
             LoadGitInfo();
+        }
+
+        string _gitStatus = "";
+        bool _gitOk;
+        string _gitVersion = "";
+
+        void DrawGitLine(Graphics g, int w)
+        {
+            Color c = _gitOk ? Theme.Ok : Theme.Bad;
+            Icons.Kind k = _gitOk ? Icons.Kind.Check : Icons.Kind.Alert;
+            int box = Theme.S(14);
+            Icons.Draw(g, k, new Rectangle(0, (Theme.S(20) - box) / 2, box, box), c, Theme.SF(1.4f));
+            Ui.Text(g, _gitOk ? _gitVersion : "未找到 git",
+                new Rectangle(Theme.S(22), 0, Theme.S(86), Theme.S(20)), _gitOk ? Theme.TextDim : Theme.Bad, UiRole.MonoSmall);
+            Ui.Text(g, _gitStatus, new Rectangle(Theme.S(116), 0, w - Theme.S(116), Theme.S(20)), Theme.TextMute, UiRole.MonoSmall);
         }
 
         void SaveClonePrefs()
@@ -141,66 +163,85 @@ namespace GhBooster
             SettingsStore.Save(_main.Settings);
         }
 
-        Toggle AddOpt(string title, string sub, int x, int y)
+        Toggle AddOpt(string title, string sub)
         {
             Toggle t = new Toggle();
-            t.Size = Theme.S(50, 28);
-            t.Location = new Point(Theme.S(x), Theme.S(y));
             _card.Controls.Add(t);
-            Label lt = Lbl(title, x + 64, y - 2, Theme.Text, 10f, 240, 24);
-            Label ls = Lbl(sub, x + 64, y + 24, Theme.TextFaint, 9f, 240, 22);
+
+            Label lt = Lbl(title, Theme.Text, UiRole.Body);
+            Label ls = Lbl(sub, Theme.TextMute, UiRole.Caption);
             _card.Controls.Add(lt);
             _card.Controls.Add(ls);
-            t.Tag = new Label[] { lt, ls };
+            t.Tag = new Control[] { lt, ls };
             return t;
         }
 
-        Label Lbl(string text, int x, int y, Color c, float size, int w, int h)
+        Label Lbl(string text, Color c, UiRole role)
         {
             Label l = new Label();
             l.Text = text;
             l.ForeColor = c;
-            l.Font = Theme.F(size);
+            l.Font = role == UiRole.Caption ? Theme.F(8.75f) : Theme.T(text, 10f, FontStyle.Regular);
             l.AutoSize = false;
             l.TextAlign = ContentAlignment.MiddleLeft;
-            l.Location = new Point(Theme.S(x), Theme.S(y));
-            l.Size = Theme.S(w, h);
+            l.BackColor = Theme.Card;
             return l;
         }
 
         void DoLayout()
         {
             if (_log == null) return;
-            _card.Width = Width - Theme.S(72);
-            _btnClone.Left = _card.Width - Theme.S(26) - _btnClone.Width;
-            _url.Width = _btnClone.Left - Theme.S(26) - Theme.S(14);
-            _btnOpenRepo.Left = _card.Width - Theme.S(26) - _btnOpenRepo.Width;
-            _btnBrowse.Left = _btnOpenRepo.Left - Theme.S(12) - _btnBrowse.Width;
-            _dir.Width = _btnBrowse.Left - Theme.S(26) - Theme.S(14);
+            int cw = Math.Max(Theme.S(320), Width - Theme.S(Theme.Gutter * 2));
+            _card.Bounds = new Rectangle(Theme.S(Theme.Gutter), Theme.S(ContentTop), cw, Theme.S(208));
 
-            // 三个开关原来固定在 26 / 330 / 640，窗口缩到 1080 后
-            // 最后一个「按需下载」的标签被卡片右边缘裁掉。
-            // 改成按卡片宽度三等分，标签宽度也跟着列宽走。
-            int colW = Math.Max(Theme.S(150), (_card.Width - Theme.S(52)) / 3);
-            PlaceOpt(_tMirror, Theme.S(26), colW);
-            PlaceOpt(_tShallow, Theme.S(26) + colW, colW);
-            PlaceOpt(_tPartial, Theme.S(26) + colW * 2, colW);
+            int fx = Theme.S(Theme.CardPad + Theme.LabelCol + Theme.Tight);
+            int right = cw - Theme.S(Theme.CardPad);
+            int top = Theme.S(24), mid = Theme.S(76), opts = Theme.S(128);
 
-            _lblGit.Location = new Point(Theme.S(36), _card.Bottom + Theme.S(12));
-            _log.Location = new Point(Theme.S(36), _card.Bottom + Theme.S(48));
-            _log.Size = new Size(Width - Theme.S(72),
-                Math.Max(Theme.S(80), Height - _card.Bottom - Theme.S(48) - Theme.S(26)));
+            _btnClone.Width = Theme.S(104);
+            _btnClone.Height = Theme.S(40);
+            _btnClone.Location = new Point(right - _btnClone.Width, top);
+
+            _url.Location = new Point(fx, top);
+            _url.Width = Math.Max(Theme.S(120), _btnClone.Left - Theme.S(Theme.Tight) - fx);
+
+            _btnOpenRepo.Width = Theme.S(96);
+            _btnOpenRepo.Height = Theme.S(36);
+            _btnOpenRepo.Location = new Point(right - _btnOpenRepo.Width, mid);
+
+            _btnBrowse.Width = Theme.S(64);
+            _btnBrowse.Height = Theme.S(36);
+            _btnBrowse.Location = new Point(_btnOpenRepo.Left - Theme.S(Theme.Tight) - _btnBrowse.Width, mid);
+
+            _dir.Location = new Point(fx, mid);
+            _dir.Width = Math.Max(Theme.S(120), _btnBrowse.Left - Theme.S(Theme.Tight) - fx);
+
+            int colW = Math.Max(Theme.S(150), (cw - Theme.S(Theme.CardPad * 2)) / 3);
+            PlaceOpt(_tMirror, Theme.S(Theme.CardPad), opts, colW);
+            PlaceOpt(_tShallow, Theme.S(Theme.CardPad) + colW, opts, colW);
+            PlaceOpt(_tPartial, Theme.S(Theme.CardPad) + colW * 2, opts, colW);
+
+            _gitLine.Location = new Point(Theme.S(Theme.Gutter), _card.Bottom + Theme.S(Theme.Gap));
+            _gitLine.Size = new Size(cw, Theme.S(20));
+
+            int logTop = _gitLine.Bottom + Theme.S(Theme.Tight);
+            _logWrap.Bounds = new Rectangle(Theme.S(Theme.Gutter), logTop, cw,
+                Math.Max(Theme.S(80), Height - logTop - Theme.S(Theme.CardPad)));
+            _log.Bounds = new Rectangle(Theme.S(14), Theme.S(12),
+                Math.Max(Theme.S(40), _logWrap.Width - Theme.S(28)),
+                Math.Max(Theme.S(20), _logWrap.Height - Theme.S(24)));
         }
 
-        void PlaceOpt(Toggle t, int x, int colW)
+        void PlaceOpt(Toggle t, int x, int y, int colW)
         {
             if (t == null) return;
-            t.Left = x;
-            Label[] ls = t.Tag as Label[];
+            t.Location = new Point(x, y + Theme.S(4));
+            Control[] ls = t.Tag as Control[];
             if (ls == null || ls.Length < 2) return;
-            int lx = x + Theme.S(64);
-            int lw = Math.Max(Theme.S(100), colW - Theme.S(64));
-            foreach (Label l in ls) { l.Left = lx; l.Width = lw; }
+            int lx = x + Theme.S(54);
+            int lw = Math.Max(Theme.S(80), colW - Theme.S(64));
+            ls[0].Bounds = new Rectangle(lx, y - Theme.S(4), lw, Theme.S(20));
+            ls[1].Bounds = new Rectangle(lx, y + Theme.S(18), lw, Theme.S(16));
         }
 
         void LoadGitInfo()
@@ -208,15 +249,26 @@ namespace GhBooster
             string git = GitHelper.FindGit();
             if (git == null)
             {
-                _lblGit.Text = "⚠ 未检测到 Git，请安装 Git for Windows（或把 MinGit 放进工具的 工具\\MinGit 目录）";
-                _lblGit.ForeColor = Theme.Red;
+                _gitOk = false;
+                _gitVersion = "未找到 git";
+                _gitStatus = "安装 Git for Windows，或把 MinGit 放进 工具\\MinGit";
             }
             else
             {
-                string v = GitHelper.Version();
-                _lblGit.Text = "✓ " + (v ?? "git") + "    " + git;
-                _lblGit.ForeColor = Theme.Green;
+                _gitOk = true;
+                _gitVersion = ShortGitVersion(GitHelper.Version());
+                _gitStatus = git;
             }
+            if (_gitLine != null) _gitLine.Invalidate();
+        }
+
+        /// <summary>"git version 2.56.0.windows.4" → "git 2.56.0"，把宽度留给路径。</summary>
+        static string ShortGitVersion(string v)
+        {
+            if (string.IsNullOrEmpty(v)) return "git";
+            System.Text.RegularExpressions.Match m =
+                System.Text.RegularExpressions.Regex.Match(v, @"\d+\.\d+\.\d+");
+            return m.Success ? "git " + m.Value : v;
         }
 
         void LogLine(string s)
@@ -225,9 +277,9 @@ namespace GhBooster
             try
             {
                 if (InvokeRequired) { BeginInvoke(new Action<string>(LogLine), s); return; }
-                _log.SelectionColor = s.IndexOf("error", StringComparison.OrdinalIgnoreCase) >= 0 ? Theme.Red
-                                    : s.IndexOf("warning", StringComparison.OrdinalIgnoreCase) >= 0 ? Theme.Yellow
-                                    : ColorTranslator.FromHtml("#C9D1D9");
+                _log.SelectionColor = s.IndexOf("error", StringComparison.OrdinalIgnoreCase) >= 0 ? Theme.Bad
+                                    : s.IndexOf("warning", StringComparison.OrdinalIgnoreCase) >= 0 ? Theme.Warn
+                                    : Theme.TextDim;
                 _log.AppendText(s + "\n");
                 _log.SelectionStart = _log.TextLength;
                 _log.ScrollToCaret();
@@ -268,7 +320,7 @@ namespace GhBooster
                 LogLine("$ git pull " + target);
                 GitHelper.RunResult rr = await GitHelper.RunAsync(git, pargs, null, LogLine, CancellationToken.None);
                 _btnClone.Enabled = true;
-                LogLine(rr.Ok ? "✓ 更新完成" : "✗ 更新失败（退出码 " + rr.ExitCode + "）");
+                LogLine(rr.Ok ? "更新完成" : "更新失败（退出码 " + rr.ExitCode + "）");
                 return;
             }
 
@@ -294,16 +346,16 @@ namespace GhBooster
             _btnClone.Enabled = true;
             if (r.Ok)
             {
-                LogLine("✓ 克隆完成，用时 " + Util.HumanTime(sw.Elapsed.TotalSeconds));
-                LogLine("  目录：" + target);
+                LogLine("克隆完成，用时 " + Util.HumanTime(sw.Elapsed.TotalSeconds));
+                LogLine("目录：" + target);
                 if (MessageBox.Show(this, "克隆完成，是否打开目录？", "完成",
                     MessageBoxButtons.YesNo, MessageBoxIcon.Information) == DialogResult.Yes)
                     Util.OpenFolder(target);
             }
             else
             {
-                LogLine("✗ 克隆失败（退出码 " + r.ExitCode + "）");
-                if (!_main.Settings.CloneUseMirror) LogLine("提示：可切换为「镜像加速」再试");
+                LogLine("克隆失败（退出码 " + r.ExitCode + "）");
+                if (!_main.Settings.CloneUseMirror) LogLine("可切回「镜像加速」后重试");
             }
             LoadGitInfo();
         }

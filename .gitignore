@@ -19,3 +19,6 @@ data/
 
 Thumbs.db
 desktop.ini
+
+# 本地测试临时产物（禁止手跑旧 exe）
+tests/out/

@@ -8,18 +8,24 @@ using System.Windows.Forms;
 
 namespace GhBooster
 {
+    /// <summary>
+    /// 下载任务行。
+    /// 视觉结构从上到下：状态图标 + 文件名 + 操作图标 → 吞吐数据 → 进度轨 → 线路信息 + 速度曲线。
+    /// 所有数字走等宽字体，横向能对上；操作按钮只画图标，不描边。
+    /// </summary>
     public sealed class DownloadItemView : Control
     {
         public DownloadJob Job;
         Rectangle _btnOpen, _btnCancel, _btnRetry, _btnRemove, _btnPause;
         int _btnHover = -1;
+        readonly List<float> _spark = new List<float>();
 
         public DownloadItemView(DownloadJob job)
         {
             Job = job;
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer |
                      ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
-            Height = Theme.S(132);
+            Height = Theme.S(96);
             BackColor = Theme.Bg;
         }
 
@@ -77,179 +83,181 @@ namespace GhBooster
         public event EventHandler RemoveRequested;
         public event EventHandler ContinueRequested;
 
-        public void Refresh2() { Invalidate(); }
+        public void Refresh2()
+        {
+            if (Job.Status == JobStatus.Downloading && Job.SpeedBps > 0)
+            {
+                _spark.Add((float)Job.SpeedBps);
+                if (_spark.Count > 32) _spark.RemoveAt(0);
+            }
+            Invalidate();
+        }
+
+        static Icons.Kind StatusIcon(JobStatus s)
+        {
+            switch (s)
+            {
+                case JobStatus.Downloading: return Icons.Kind.Download;
+                case JobStatus.Probing: return Icons.Kind.Target;
+                case JobStatus.Completed: return Icons.Kind.Check;
+                case JobStatus.Failed: return Icons.Kind.Alert;
+                case JobStatus.Canceled: return Icons.Kind.Close;
+                case JobStatus.Paused: return Icons.Kind.Pause;
+                default: return Icons.Kind.Clock;
+            }
+        }
+
+        static Color StatusColor(JobStatus s)
+        {
+            switch (s)
+            {
+                case JobStatus.Completed: return Theme.Ok;
+                case JobStatus.Failed: return Theme.Bad;
+                case JobStatus.Downloading: return Theme.Accent;
+                case JobStatus.Probing: return Theme.Warn;
+                default: return Theme.TextMute;
+            }
+        }
 
         protected override void OnPaint(PaintEventArgs e)
         {
             Graphics g = e.Graphics;
             g.Clear(Theme.Bg);
-            Rectangle card = new Rectangle(0, Theme.S(2), Width - 1, Height - Theme.S(8));
-            Theme.FillRound(g, card, Theme.S(10), Theme.Card);
-            Theme.DrawRound(g, card, Theme.S(10), Theme.Border, 1);
+            Rectangle card = new Rectangle(0, 0, Width, Height);
+            Ui.Card(g, card);
 
-            Color stColor = Job.Status == JobStatus.Completed ? Theme.Green
-                          : Job.Status == JobStatus.Failed ? Theme.Red
-                          : Job.Status == JobStatus.Downloading ? Theme.Accent
-                          : Theme.TextDim;
-
-            // 左侧状态条
-            Theme.FillRound(g, new Rectangle(Theme.S(1), Theme.S(22), Theme.S(3), Height - Theme.S(44)),
-                Theme.S(2), stColor);
-
+            Color sc = StatusColor(Job.Status);
             int left = Theme.S(20);
-            // 右侧按钮组占的宽度按任务状态算：活动任务有「打开目录 + 暂停 + 取消」，
-            // 完成 / 失败只有两个按钮。文字区一直用到最左边那个按钮前面，
-            // 不再一律预留 330，把右边空出一大截。
-            int rightReserve;
-            if (Job.IsActive) rightReserve = Theme.S(276);
-            else if (Job.Status == JobStatus.Completed) rightReserve = Theme.S(166);
-            else if (Job.Status == JobStatus.Failed || Job.Status == JobStatus.Canceled) rightReserve = Theme.S(142);
-            else rightReserve = Theme.S(66);
-            int textW = Math.Max(Theme.S(160), Width - left - rightReserve);
+            int right = Width - Theme.S(20);
 
-            // 文件名：按钮组垂直居中在下面，标题这一行在按钮上方，
-            // 所以直接用整张卡片的宽度，不再和状态行挤同一块 textW。
-            string name = Job.FileName;
-            if (string.IsNullOrEmpty(name)) name = Util.SafeFileName(Resolver.LastSegment(Job.InputUrl));
-            TextRenderer.DrawText(g, name, Theme.F(10.5f, FontStyle.Bold),
-                new Rectangle(left, Theme.S(12), Math.Max(Theme.S(160), Width - left - Theme.S(20)), Theme.S(22)), Theme.Text,
-                TextFormatFlags.NoPrefix | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+            // ---- 第一行：状态图标 + 文件名 + 操作 ----
+            int iconBox = Theme.S(16);
+            Icons.Draw(g, StatusIcon(Job.Status), new Rectangle(left, Theme.S(16), iconBox, iconBox), sc, Theme.SF(1.4f));
 
-            // 状态行：三段铺开（左：已下载 / 总大小，中：百分比，右：速度 / 用时）。
-            // 原来是一整串往左挤，IP 一长就被省略号截掉；现在 IP 挪到下面的来源行，
-            // 三段按可用宽度分别左对齐 / 居中 / 右对齐。
-            string st1 = "", st2 = "", st3 = "";
-            if (Job.Status == JobStatus.Downloading || Job.Status == JobStatus.Probing)
-            {
-                st1 = Util.HumanSize(Job.DoneBytes) + " / " +
-                      (Job.TotalBytes > 0 ? Util.HumanSize(Job.TotalBytes) : "?");
-                if (Job.TotalBytes > 0) st2 = (Job.Progress * 100).ToString("0.0") + "%";
-                st3 = Util.HumanSpeed(Job.SpeedBps);
-            }
-            else if (Job.Status == JobStatus.Completed)
-            {
-                st1 = "已完成  " + Util.HumanSize(Job.TotalBytes > 0 ? Job.TotalBytes : Job.DoneBytes);
-                st3 = "用时 " + Util.HumanTime(Job.ElapsedMs / 1000.0);
-            }
-            else if (Job.Status == JobStatus.Failed)
-            {
-                st1 = "失败：" + (Job.Error ?? "");
-            }
-            else st1 = Job.Message ?? "";
-
-            DrawSpread(g, left, Theme.S(42), textW, Theme.S(22), Theme.F(9.5f), st1, st2, st3,
-                Job.Status == JobStatus.Failed ? Theme.Red : Theme.TextDim);
-
-            // 进度条
-            Rectangle bar = new Rectangle(left, Theme.S(72), Math.Max(Theme.S(80), textW - Theme.S(20)), Theme.S(8));
-            Theme.FillRound(g, bar, bar.Height / 2, ColorTranslator.FromHtml("#21262D"));
-            double prog = Job.Status == JobStatus.Completed ? 1 : Job.Progress;
-            if (prog > 0)
-            {
-                int w = Math.Max(Theme.S(4), (int)(bar.Width * prog));
-                Theme.FillRound(g, new Rectangle(bar.X, bar.Y, w, bar.Height), bar.Height / 2, stColor);
-            }
-
-            // 来源信息：同样三段铺开（线路 / 主用 / IP），不再挤在左边
-            string s1 = Job.EndpointCount > 0 ? "线路 " + Job.EndpointCount : "";
-            string s2 = !string.IsNullOrEmpty(Job.PrimarySource) ? "主用 " + Job.PrimarySource : "";
-            string s3 = !string.IsNullOrEmpty(Job.ResolvedIp) ? "IP " + Job.ResolvedIp : "";
-            if (s1.Length == 0 && s2.Length == 0) { s1 = s3; s3 = ""; }
-            DrawSpread(g, left, Theme.S(86), textW, Theme.S(18), Theme.F(8.5f), s1, s2, s3, Theme.TextFaint);
-
-            // 下载路线：这个任务用的策略 + 实际走的线路（直连时带上 IP）
-            string modeName = Job.Mode == DownloadMode.IpOnly ? "IP 加速"
-                            : Job.Mode == DownloadMode.MirrorOnly ? "镜像加速" : "自动推荐";
-            string used = Job.PrimarySource;
-            if (used == "直连" && !string.IsNullOrEmpty(Job.ResolvedIp)) used = "直连 " + Job.ResolvedIp;
-            if (string.IsNullOrEmpty(used)) used = Job.Status == JobStatus.Probing ? "探测中…" : "—";
-            TextRenderer.DrawText(g, "下载路线：" + modeName + " → " + used, Theme.F(8.5f),
-                new Rectangle(left, Theme.S(104), textW, Theme.S(18)), Theme.TextDim,
-                TextFormatFlags.NoPrefix | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
-
-            // 按钮组（右侧，垂直居中；从右往左依次排，避免「打开目录」盖住「暂停」）
-            int bh = Theme.S(34);
-            int by = (Height - bh) / 2;
-            int gap = Theme.S(8);
-            int bx = Width - Theme.S(20);
-
-            _btnRemove = Rectangle.Empty;
-            _btnRetry = Rectangle.Empty;
-            _btnPause = Rectangle.Empty;
-            _btnCancel = Rectangle.Empty;
-            _btnOpen = Rectangle.Empty;
-
-            if (!Job.IsActive)
-            {
-                bx -= Theme.S(34);
-                _btnRemove = new Rectangle(bx, by, Theme.S(34), bh);
-                bx -= gap;
-            }
-            else
-            {
-                bx -= Theme.S(68);
-                _btnCancel = new Rectangle(bx, by, Theme.S(68), bh);
-                bx -= gap;
-                bx -= Theme.S(68);
-                _btnPause = new Rectangle(bx, by, Theme.S(68), bh);
-                bx -= gap;
-            }
+            int bh = Theme.S(26);
+            int by = Theme.S(11);
+            int bx = right;
+            _btnOpen = Rectangle.Empty; _btnCancel = Rectangle.Empty; _btnRetry = Rectangle.Empty;
+            _btnRemove = Rectangle.Empty; _btnPause = Rectangle.Empty;
 
             if (Job.Status == JobStatus.Completed || Job.Status == JobStatus.Downloading)
             {
-                bx -= Theme.S(92);
-                _btnOpen = new Rectangle(bx, by, Theme.S(92), bh);
-                bx -= gap;
+                bx -= bh; _btnOpen = new Rectangle(bx, by, bh, bh);
             }
-            else if (!Job.IsActive && (Job.Status == JobStatus.Failed || Job.Status == JobStatus.Canceled))
+            if (Job.IsActive)
             {
-                bx -= Theme.S(68);
-                _btnRetry = new Rectangle(bx, by, Theme.S(68), bh);
-                bx -= gap;
+                bx -= bh + Theme.S(Theme.Tight); _btnPause = new Rectangle(bx, by, bh, bh);
+                bx -= bh + Theme.S(Theme.Tight); _btnCancel = new Rectangle(bx, by, bh, bh);
+            }
+            else if (Job.Status == JobStatus.Failed || Job.Status == JobStatus.Canceled)
+            {
+                bx -= bh + Theme.S(Theme.Tight); _btnRetry = new Rectangle(bx, by, bh, bh);
+            }
+            if (!Job.IsActive)
+            {
+                bx -= bh + Theme.S(Theme.Tight); _btnRemove = new Rectangle(bx, by, bh, bh);
             }
 
-            if (_btnRemove != Rectangle.Empty) DrawBtn(g, _btnRemove, "×", _btnHover == 3, Theme.Border);
-            if (_btnRetry != Rectangle.Empty) DrawBtn(g, _btnRetry, "重试", _btnHover == 2, Theme.Accent);
-            if (_btnPause != Rectangle.Empty) DrawBtn(g, _btnPause, "暂停", _btnHover == 4, Theme.Yellow);
-            if (_btnCancel != Rectangle.Empty) DrawBtn(g, _btnCancel, "取消", _btnHover == 1, Theme.Red);
-            if (_btnOpen != Rectangle.Empty)
-                DrawBtn(g, _btnOpen, "打开目录", _btnHover == 0,
-                    Job.Status == JobStatus.Completed ? Theme.Accent : Theme.TextDim);
+            string name = Job.FileName;
+            if (string.IsNullOrEmpty(name)) name = Util.SafeFileName(Resolver.LastSegment(Job.InputUrl));
+            Ui.Text(g, name, new Rectangle(left + Theme.S(28), Theme.S(12), bx - left - Theme.S(40), Theme.S(24)),
+                Theme.Text, UiRole.Body,
+                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.PathEllipsis);
+
+            // ---- 第二行：吞吐数据 ----
+            string a, b, c;
+            Color metaColor = Theme.TextDim;
+            if (Job.Status == JobStatus.Downloading || Job.Status == JobStatus.Probing)
+            {
+                a = Util.HumanSize(Job.DoneBytes) + " / " + (Job.TotalBytes > 0 ? Util.HumanSize(Job.TotalBytes) : "?");
+                b = Job.TotalBytes > 0 ? (Job.Progress * 100).ToString("0.0") + "%" : "—";
+                c = Util.HumanSpeed(Job.SpeedBps);
+            }
+            else if (Job.Status == JobStatus.Completed)
+            {
+                a = Util.HumanSize(Job.TotalBytes > 0 ? Job.TotalBytes : Job.DoneBytes);
+                b = "用时 " + Util.HumanTime(Job.ElapsedMs / 1000.0);
+                c = Job.ElapsedMs > 0
+                    ? Util.HumanSpeed(Job.DoneBytes / (Job.ElapsedMs / 1000.0)) + " 均值"
+                    : "";
+            }
+            else if (Job.Status == JobStatus.Failed)
+            {
+                a = Job.Error ?? "下载失败";
+                b = ""; c = "";
+                metaColor = Theme.Bad;
+            }
+            else
+            {
+                a = Job.Message ?? ""; b = ""; c = "";
+                metaColor = Theme.TextMute;
+            }
+            Spread(g, left + Theme.S(28), Theme.S(38), right - left - Theme.S(28), Theme.S(18),
+                a, b, c, metaColor, UiRole.Mono);
+
+            // ---- 第三行：进度轨 ----
+            int barY = Theme.S(64);
+            int barW = right - left - Theme.S(28);
+            Rectangle track = new Rectangle(left + Theme.S(28), barY, barW, Theme.S(4));
+            using (SolidBrush tb = new SolidBrush(Theme.Hover)) g.FillRectangle(tb, track);
+            double prog = Job.Status == JobStatus.Completed ? 1 : Job.Progress;
+            if (prog > 0)
+            {
+                using (SolidBrush fb = new SolidBrush(sc))
+                    g.FillRectangle(fb, new Rectangle(track.X, track.Y, Math.Max(Theme.S(2), (int)(track.Width * prog)), track.Height));
+            }
+
+            // ---- 第四行：线路信息 + 速度曲线 ----
+            int fy = Theme.S(74);
+            string modeName = Job.Mode == DownloadMode.IpOnly ? "IP 加速"
+                            : Job.Mode == DownloadMode.MirrorOnly ? "镜像加速" : "自动";
+            string used = Job.PrimarySource;
+            if (string.IsNullOrEmpty(used)) used = Job.Status == JobStatus.Probing ? "探测中" : "—";
+            string route = modeName + " · " + used + (Job.EndpointCount > 0 ? " · " + Job.EndpointCount + " 路" : "");
+            if (!string.IsNullOrEmpty(Job.ResolvedIp) && used != Job.ResolvedIp) route += " · " + Job.ResolvedIp;
+
+            int sparkW = _spark.Count > 2 ? Theme.S(88) : 0;
+            Ui.Text(g, route, new Rectangle(left + Theme.S(28), fy, right - left - Theme.S(28) - sparkW, Theme.S(19)),
+                Theme.TextMute, UiRole.Caption);
+            if (sparkW > 0)
+            {
+                Rectangle sr = new Rectangle(right - sparkW, Theme.S(72), sparkW, Theme.S(18));
+                Chart.Spark(g, sr, _spark, Theme.Alpha(Theme.Accent, 190));
+            }
+
+            // ---- 图标按钮 ----
+            if (_btnRemove != Rectangle.Empty) DrawIconBtn(g, _btnRemove, Icons.Kind.Trash, _btnHover == 3, Theme.TextMute);
+            if (_btnRetry != Rectangle.Empty) DrawIconBtn(g, _btnRetry, Icons.Kind.Refresh, _btnHover == 2, Theme.Accent);
+            if (_btnPause != Rectangle.Empty) DrawIconBtn(g, _btnPause, Icons.Kind.Pause, _btnHover == 4, Theme.TextDim);
+            if (_btnCancel != Rectangle.Empty) DrawIconBtn(g, _btnCancel, Icons.Kind.Close, _btnHover == 1, Theme.TextDim);
+            if (_btnOpen != Rectangle.Empty) DrawIconBtn(g, _btnOpen, Icons.Kind.Folder, _btnHover == 0, Theme.TextDim);
         }
 
         /// <summary>三段铺开：左对齐 / 居中 / 右对齐；宽度不够时退回单行省略。</summary>
-        void DrawSpread(Graphics g, int left, int y, int w, int h, Font f, string a, string b, string c, Color color)
+        void Spread(Graphics g, int left, int y, int w, int h, string a, string b, string c, Color color, UiRole role)
         {
             a = a ?? ""; b = b ?? ""; c = c ?? "";
-            Size sa = TextRenderer.MeasureText(g, a, f);
-            Size sb = TextRenderer.MeasureText(g, b, f);
-            Size sc = TextRenderer.MeasureText(g, c, f);
+            int wa = Ui.Measure(a, role), wb = Ui.Measure(b, role), wc = Ui.Measure(c, role);
             int gap = Theme.S(16);
-            int need = sa.Width + sc.Width + (b.Length > 0 ? sb.Width + gap * 2 : gap);
+            int need = wa + wc + (b.Length > 0 ? wb + gap * 2 : gap);
             if (need > w)
             {
                 string one = a + (b.Length > 0 ? "   " + b : "") + (c.Length > 0 ? "   " + c : "");
-                TextRenderer.DrawText(g, one, f, new Rectangle(left, y, w, h), color,
-                    TextFormatFlags.NoPrefix | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+                Ui.Text(g, one, new Rectangle(left, y, w, h), color, role);
                 return;
             }
-            TextFormatFlags flags = TextFormatFlags.NoPrefix | TextFormatFlags.VerticalCenter;
             Rectangle box = new Rectangle(left, y, w, h);
-            TextRenderer.DrawText(g, a, f, box, color, flags);
-            if (b.Length > 0)
-                TextRenderer.DrawText(g, b, f, box, color, flags | TextFormatFlags.HorizontalCenter);
-            if (c.Length > 0)
-                TextRenderer.DrawText(g, c, f, box, color, flags | TextFormatFlags.Right);
+            Ui.Text(g, a, box, color, role);
+            if (b.Length > 0) Ui.Text(g, b, box, color, role, Ui.Center);
+            if (c.Length > 0) Ui.Text(g, c, box, color, role, Ui.Right);
         }
 
-        void DrawBtn(Graphics g, Rectangle r, string text, bool hover, Color accent)
+        void DrawIconBtn(Graphics g, Rectangle r, Icons.Kind kind, bool hover, Color c)
         {
-            Color bg = hover ? ColorTranslator.FromHtml("#21262D") : ColorTranslator.FromHtml("#161B22");
-            Color fg = accent == Theme.Border ? Theme.TextDim : accent;
-            Theme.FillRound(g, r, Theme.S(7), bg);
-            Theme.DrawRound(g, r, Theme.S(7), accent == Theme.Border ? Theme.Border : accent, 1);
-            TextRenderer.DrawText(g, text, Theme.F(9.5f), r, fg,
-                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+            if (hover) Theme.FillRound(g, r, Theme.S(5), Theme.Hover);
+            int box = Theme.S(16);
+            Icons.Draw(g, kind, new Rectangle(r.X + (r.Width - box) / 2, r.Y + (r.Height - box) / 2, box, box),
+                hover ? Theme.Text : c, Theme.SF(1.4f));
         }
     }
 
@@ -260,18 +268,19 @@ namespace GhBooster
         FlatTextBox _input;
         FlatTextBox _dirBox;
         FlatButton _btnDownload, _btnDir, _btnPaste;
-        FlatButton _btnModeAuto, _btnModeMirror, _btnModeIp, _btnConn;
-        Label _lblConn;
-        Label _lblConnHint;
+        Segmented _seg;
+        FlatButton _btnConn;
 
         public void RefreshModeHint(int mode)
         {
+            int mirrors = _main.Settings.DownloadMirrors().Count;
+            int conns = _main.Settings.Connections;
             if (mode == 1)
-                Subtitle = "IP 加速：走 hosts 优选 IP，单线路下载（并发锁定为 1）";
+                Subtitle = "IP 加速 · hosts 优选 IP 直连，单路连接（并发锁定 1）";
             else if (mode == 2)
-                Subtitle = "镜像加速：多条镜像分摊带宽，完全不走 github.com 直连";
+                Subtitle = "镜像加速 · " + conns + " 路分片全部走镜像前缀，不建立 github.com 直连";
             else
-                Subtitle = "自动推荐：先测速，选最快的线路独占全部并发（其余仅作故障备用）";
+                Subtitle = "自动 · 握手 " + mirrors + " 个镜像取最快线路，" + conns + " 路分片，其余留作故障切换";
             Invalidate();
         }
 
@@ -288,33 +297,34 @@ namespace GhBooster
         {
             _main = main;
             Title = "下载";
-            Subtitle = "粘贴任意 GitHub 链接 —— 自动测速选最快线路，断点续传";
             RefreshModeHint(main.Settings.DownloadLineMode);
 
             Panel card = new Panel();
             card.BackColor = Theme.Card;
-            card.Location = new Point(Theme.S(36), Theme.S(ContentTop));
-            card.Height = Theme.S(218);
             _card = card;
             card.Paint += delegate (object s, PaintEventArgs e)
             {
-                Theme.CardBox(e.Graphics, card.ClientRectangle, Theme.S(12));
+                Theme.CardBox(e.Graphics, card.ClientRectangle, Theme.S(10));
+                Graphics g = e.Graphics;
+                int fx = Theme.S(Theme.CardPad);
+                Ui.Text(g, "链接", new Rectangle(fx, Theme.S(24), Theme.S(Theme.LabelCol), Theme.S(40)), Theme.TextMute, UiRole.Small);
+                Ui.Text(g, "保存到", new Rectangle(fx, Theme.S(76), Theme.S(Theme.LabelCol), Theme.S(36)), Theme.TextMute, UiRole.Small);
+                Ui.Text(g, "线路", new Rectangle(fx, Theme.S(124), Theme.S(Theme.LabelCol), Theme.S(36)), Theme.TextMute, UiRole.Small);
+                if (_btnConn != null)
+                    Ui.Text(g, "并发", new Rectangle(_btnConn.Left - Theme.S(56), Theme.S(124), Theme.S(44), Theme.S(36)),
+                        Theme.TextMute, UiRole.Caption);
             };
             Controls.Add(card);
 
             _input = new FlatTextBox();
-            _input.Placeholder = "粘贴 GitHub 链接，例如 …/releases/download/v1.0/app.zip";
-            _input.Location = new Point(Theme.S(26), Theme.S(26));
-            _input.Height = Theme.S(46);
-            _input.Font = Theme.F(10.5f);
+            _input.Placeholder = "https://github.com/owner/repo/releases/download/v1.0/app.zip";
+            _input.Height = Theme.S(40);
+            _input.Font = Theme.F(10f);
             _input.EnterKey += delegate { StartDownload(); };
             card.Controls.Add(_input);
 
             _btnPaste = new FlatButton();
             _btnPaste.Text = "从剪贴板";
-            _btnPaste.Width = Theme.S(116);
-            _btnPaste.Height = Theme.S(46);
-            _btnPaste.Location = new Point(0, Theme.S(26));
             _btnPaste.Click += delegate
             {
                 try
@@ -329,25 +339,10 @@ namespace GhBooster
             _btnDownload = new FlatButton();
             _btnDownload.Text = "开始下载";
             _btnDownload.Primary = true;
-            _btnDownload.Width = Theme.S(136);
-            _btnDownload.Height = Theme.S(46);
-            _btnDownload.Location = new Point(0, Theme.S(26));
             _btnDownload.Click += delegate { StartDownload(); };
             card.Controls.Add(_btnDownload);
 
-            Label lblDir = new Label();
-            lblDir.Text = "保存到";
-            lblDir.ForeColor = Theme.TextDim;
-            lblDir.Font = Theme.F(9.5f);
-            lblDir.AutoSize = false;
-            lblDir.TextAlign = ContentAlignment.MiddleLeft;
-            lblDir.Location = new Point(Theme.S(26), Theme.S(90));
-            lblDir.Size = Theme.S(74, 46);
-            card.Controls.Add(lblDir);
-
             _dirBox = new FlatTextBox();
-            _dirBox.Height = Theme.S(46);
-            _dirBox.Location = new Point(Theme.S(102), Theme.S(90));
             _dirBox.Font = Theme.F(9.5f);
             _dirBox.EnterKey += delegate { SaveDirPref(_dirBox.Text); };
             _dirBox.Box.Leave += delegate { SaveDirPref(_dirBox.Text); };
@@ -355,9 +350,6 @@ namespace GhBooster
 
             _btnDir = new FlatButton();
             _btnDir.Text = "浏览";
-            _btnDir.Width = Theme.S(108);
-            _btnDir.Height = Theme.S(46);
-            _btnDir.Location = new Point(0, Theme.S(90));
             _btnDir.Click += delegate
             {
                 using (FolderBrowserDialog d = new FolderBrowserDialog())
@@ -373,86 +365,22 @@ namespace GhBooster
             };
             card.Controls.Add(_btnDir);
 
-            // ---- 加速线路 ----
-            Label lblMode = new Label();
-            lblMode.Text = "加速线路";
-            lblMode.ForeColor = Theme.TextDim;
-            lblMode.Font = Theme.F(9.5f);
-            lblMode.AutoSize = false;
-            lblMode.TextAlign = ContentAlignment.MiddleLeft;
-            lblMode.Location = new Point(Theme.S(26), Theme.S(154));
-            lblMode.Size = Theme.S(90, 36);
-            card.Controls.Add(lblMode);
-
-            _btnModeAuto = new FlatButton();
-            _btnModeAuto.Text = "自动推荐";
-            _btnModeAuto.Width = Theme.S(112);
-            _btnModeAuto.Height = Theme.S(36);
-            _btnModeAuto.Location = new Point(Theme.S(120), Theme.S(154));
-            _btnModeAuto.Click += delegate { SetLineMode(0); };
-            card.Controls.Add(_btnModeAuto);
-
-            _btnModeMirror = new FlatButton();
-            _btnModeMirror.Text = "镜像加速";
-            _btnModeMirror.Width = Theme.S(112);
-            _btnModeMirror.Height = Theme.S(36);
-            _btnModeMirror.Location = new Point(Theme.S(240), Theme.S(154));
-            _btnModeMirror.Click += delegate { SetLineMode(2); };
-            card.Controls.Add(_btnModeMirror);
-
-            _btnModeIp = new FlatButton();
-            _btnModeIp.Text = "IP 加速";
-            _btnModeIp.Width = Theme.S(88);
-            _btnModeIp.Height = Theme.S(36);
-            _btnModeIp.Location = new Point(Theme.S(360), Theme.S(154));
-            _btnModeIp.Click += delegate { SetLineMode(1); };
-            card.Controls.Add(_btnModeIp);
-
-            _lblConnHint = new Label();
-            _lblConnHint.ForeColor = Theme.TextFaint;
-            _lblConnHint.Font = Theme.F(9.5f);
-            _lblConnHint.AutoSize = false;
-            _lblConnHint.TextAlign = ContentAlignment.MiddleLeft;
-            _lblConnHint.Location = new Point(Theme.S(470), Theme.S(154));
-            _lblConnHint.Size = Theme.S(240, 36);
-            _lblConnHint.Visible = false;   // 这一行已经被三个线路按钮和并发按钮占满，提示文案会和按钮重叠
-            card.Controls.Add(_lblConnHint);
-
-            _lblConn = new Label();
-            _lblConn.Text = "并发下载数";
-            _lblConn.ForeColor = Theme.TextDim;
-            _lblConn.Font = Theme.F(10f);
-            _lblConn.AutoSize = false;
-            _lblConn.TextAlign = ContentAlignment.MiddleLeft;
-            _lblConn.Size = Theme.S(96, 36);
-            _lblConn.Location = new Point(0, Theme.S(154));
-            card.Controls.Add(_lblConn);
+            _seg = new Segmented();
+            _seg.SetItems("自动推荐", "镜像加速", "IP 加速");
+            _seg.Selected = ModeToIndex(main.Settings.DownloadLineMode);
+            _seg.Changed += delegate { SetLineMode(_seg.Selected); };
+            card.Controls.Add(_seg);
 
             _btnConn = new FlatButton();
-            _btnConn.Width = Theme.S(88);
-            _btnConn.Height = Theme.S(36);
-            _btnConn.Font = Theme.F(10f);
-            _btnConn.Location = new Point(0, Theme.S(154));
+            _btnConn.Field = true;
             _btnConn.Click += delegate { ShowConnMenu(); };
             card.Controls.Add(_btnConn);
 
-            card.Resize += delegate
-            {
-                int cw = card.Width;
-                _btnDownload.Left = cw - Theme.S(26) - _btnDownload.Width;
-                _btnPaste.Left = _btnDownload.Left - Theme.S(12) - _btnPaste.Width;
-                _input.Width = _btnPaste.Left - Theme.S(26) - Theme.S(14);
-                _btnDir.Left = cw - Theme.S(26) - _btnDir.Width;
-                _dirBox.Width = _btnDir.Left - Theme.S(102) - Theme.S(14);
-                _btnConn.Left = cw - Theme.S(26) - _btnConn.Width;
-                _lblConn.Left = _btnConn.Left - Theme.S(10) - _lblConn.Width;
-                _lblConnHint.Width = Math.Max(Theme.S(80), _btnConn.Left - Theme.S(470) - Theme.S(12));
-            };
+            card.Resize += delegate { LayoutCard(); };
 
             _list = new Panel();
             _list.AutoScroll = false;        // 自己处理滚轮：内容超出才滚，且不画滚动条
             _list.BackColor = Theme.Bg;
-            _list.Location = new Point(Theme.S(36), Theme.S(ContentTop + 234));
             Controls.Add(_list);
 
             _empty = new DropZone();
@@ -484,23 +412,64 @@ namespace GhBooster
             };
         }
 
+        /// <summary>行内布局：两列固定、主按钮贴右，宽度变化时只拉伸输入框。</summary>
+        void LayoutCard()
+        {
+            if (_card == null || _input == null) return;
+            int cw = _card.Width;
+            int right = cw - Theme.S(Theme.CardPad);
+            int fieldX = Theme.S(Theme.CardPad + Theme.LabelCol + Theme.Tight);
+            int top = Theme.S(24);
+            int mid = Theme.S(76);
+            int bot = Theme.S(124);
+
+            _btnDownload.Width = Theme.S(104);
+            _btnDownload.Height = Theme.S(40);
+            _btnDownload.Location = new Point(right - _btnDownload.Width, top);
+
+            _btnPaste.Width = Theme.S(88);
+            _btnPaste.Height = Theme.S(40);
+            _btnPaste.Location = new Point(_btnDownload.Left - Theme.S(Theme.Tight) - _btnPaste.Width, top);
+
+            _input.Location = new Point(fieldX, top);
+            _input.Width = Math.Max(Theme.S(120), _btnPaste.Left - Theme.S(Theme.Tight) - fieldX);
+
+            _btnDir.Width = Theme.S(72);
+            _btnDir.Height = Theme.S(36);
+            _btnDir.Location = new Point(right - _btnDir.Width, mid);
+
+            _dirBox.Location = new Point(fieldX, mid);
+            _dirBox.Width = Math.Max(Theme.S(120), _btnDir.Left - Theme.S(Theme.Tight) - fieldX);
+
+            _seg.Height = Theme.S(36);
+            _seg.Width = _seg.AutoWidth();
+            _seg.Location = new Point(fieldX, bot);
+
+            _btnConn.Width = Theme.S(76);
+            _btnConn.Height = Theme.S(36);
+            _btnConn.Location = new Point(right - _btnConn.Width, bot);
+            _btnConn.Text = _main.Settings.DownloadLineMode == 1 ? "1 路" : _main.Settings.Connections + " 路";
+            _btnConn.Enabled = _main.Settings.DownloadLineMode != 1;
+        }
+
         void DoLayout()
         {
             if (_list == null) return;
-            _card.Width = Width - Theme.S(72);
-            int listTop = _card.Bottom + Theme.S(16);
-            _list.Location = new Point(Theme.S(36), listTop);
-            _list.Size = new Size(Width - Theme.S(72), Math.Max(Theme.S(80), Height - listTop - Theme.S(26)));
-            _empty.Bounds = new Rectangle(Theme.S(36), listTop, Width - Theme.S(72),
-                Math.Max(Theme.S(60), Height - listTop - Theme.S(26)));
+            int cw = Math.Max(Theme.S(320), Width - Theme.S(Theme.Gutter * 2));
+            _card.Bounds = new Rectangle(Theme.S(Theme.Gutter), Theme.S(ContentTop), cw, Theme.S(184));
+            LayoutCard();
+
+            int listTop = _card.Bottom + Theme.S(Theme.Gap);
+            _list.Location = new Point(Theme.S(Theme.Gutter), listTop);
+            _list.Size = new Size(cw, Math.Max(Theme.S(80), Height - listTop - Theme.S(Theme.CardPad)));
+            _empty.Bounds = new Rectangle(Theme.S(Theme.Gutter), listTop, cw,
+                Math.Max(Theme.S(60), Height - listTop - Theme.S(Theme.CardPad)));
             if (_items.Count == 0) { _list.Visible = false; _empty.Visible = true; }
             RelayoutList();
             foreach (Control c in Controls) { c.Invalidate(); }
         }
 
         // ---- 下载列表：内容超出才滚，滚轮处理，但不显示滚动条 ----
-        // Panel.AutoScroll 在 Windows 上一定会画出系统滚动条（白色），
-        // 这里把列表当成一个固定视口，手动改每个任务卡片的 Top。
         int ListScrollMax()
         {
             return Math.Max(0, _listContentH - _list.ClientSize.Height);
@@ -518,7 +487,6 @@ namespace GhBooster
             RelayoutList();
             return true;
         }
-
 
         protected override void OnHandleCreated(EventArgs e)
         {
@@ -560,34 +528,48 @@ namespace GhBooster
 
         public void SetUrl(string url) { _input.Text = (url ?? "").Trim(); }
 
-        /// <summary>切换下载加速线路（规格：镜像加速 / IP 加速）。</summary>
-        void SetLineMode(int mode)
+        static int ModeToIndex(int mode)
         {
+            if (mode == 1) return 2;
+            if (mode == 2) return 1;
+            return 0;
+        }
+
+        static int IndexToMode(int index)
+        {
+            if (index == 2) return 1;
+            if (index == 1) return 2;
+            return 0;
+        }
+
+        /// <summary>切换下载加速线路（0 自动 / 1 IP / 2 镜像）。</summary>
+        void SetLineMode(int index)
+        {
+            int mode = IndexToMode(index);
             _main.Settings.DownloadLineMode = mode;
             SettingsStore.Save(_main.Settings);
             _main.OnLineModeChanged();
             RefreshModeHint(mode);
             RefreshModeButtons();
             if (mode == 1)
-                _main.Toast("IP 加速模式仅支持单线路下载，并发数已锁定为 1");
+                _main.Toast("IP 加速只走单路直连：并发已锁定为 1");
         }
 
         void RefreshModeButtons()
         {
             int m = _main.Settings.DownloadLineMode;
-            if (_btnModeAuto != null) { _btnModeAuto.Primary = m == 0; _btnModeAuto.Invalidate(); }
-            if (_btnModeMirror != null) { _btnModeMirror.Primary = m == 2; _btnModeMirror.Invalidate(); }
-            if (_btnModeIp != null) { _btnModeIp.Primary = m == 1; _btnModeIp.Invalidate(); }
+            if (_seg != null)
+            {
+                _seg.Selected = ModeToIndex(m);
+                _seg.Invalidate();
+            }
             if (_btnConn != null)
             {
                 _btnConn.Enabled = m != 1;
-                _btnConn.Text = m == 1 ? "1 条" : ("" + _main.Settings.Connections + " 条");
+                _btnConn.Text = m == 1 ? "1 路" : _main.Settings.Connections + " 路";
                 _btnConn.Invalidate();
             }
-            if (_lblConnHint != null)
-                _lblConnHint.Text = m == 1
-                    ? "单线路，锁定 1"
-                    : "镜像分摊带宽，并发越多通常越快";
+            if (_empty != null) _empty.SetStats(_main.Settings.DownloadMirrors().Count, m == 1 ? 1 : _main.Settings.Connections);
         }
 
         /// <summary>并发连接数选择菜单（原设置页的那个，现在归下载页）。</summary>
@@ -595,7 +577,7 @@ namespace GhBooster
         {
             if (_main.Settings.DownloadLineMode == 1)
             {
-                _main.Toast("IP 加速模式仅支持单线路下载，并发数已锁定为 1");
+                _main.Toast("IP 加速只走单路直连，并发固定为 1");
                 return;
             }
             ContextMenuStrip m = new ContextMenuStrip();
@@ -603,21 +585,23 @@ namespace GhBooster
             m.BackColor = Theme.Card;
             m.ForeColor = Theme.Text;
             m.ShowImageMargin = false;
+            m.Font = Theme.F(10f);
             foreach (int n in new[] { 4, 5, 8, 12, 16, 24, 32, 48, 64 })
             {
                 int v = n;
-                ToolStripMenuItem it = new ToolStripMenuItem(n + (n == 5 ? "  (默认)" : ""));
+                ToolStripMenuItem it = new ToolStripMenuItem(n + " 路" + (n == 5 ? "（默认）" : ""));
                 it.ForeColor = Theme.Text;
                 it.Click += delegate
                 {
                     _main.Settings.Connections = v;
                     SettingsStore.Save(_main.Settings);
                     RefreshModeButtons();
-                    _main.Toast("并发连接数已设为 " + v + " 条");
+                    RefreshModeHint(_main.Settings.DownloadLineMode);
+                    _main.Toast("并发分片数已设为 " + v);
                 };
                 m.Items.Add(it);
             }
-            m.Show(_btnConn, new Point(0, _btnConn.Height + 2));
+            m.Show(_btnConn, new Point(0, _btnConn.Height + Theme.S(4)));
         }
 
         public void StartDownload()
@@ -703,7 +687,6 @@ namespace GhBooster
             ResolvedUrl r = job.Resolved ?? Resolver.Parse(job.InputUrl, _main.Settings.DownloadMirrors());
             if (job.Resolved == null) job.Resolved = r;
 
-            if (job.NormalizedUrl != r.Normalized && job.DoneBytes > 0) { }
             string dir = _dirBox.Text.Trim();
             if (dir.Length == 0 || !System.IO.Directory.Exists(dir)) dir = _main.Settings.SaveDir;
             int conns = _main.Settings.Connections;
@@ -727,7 +710,6 @@ namespace GhBooster
         {
             if (job == null) return;
 
-            // 还在跑的任务先停下，否则文件被占用删不掉
             if (job.IsActive)
             {
                 job.CancelAndDelete = true;
@@ -747,17 +729,17 @@ namespace GhBooster
                 targets.Add(job.SavePath);
             }
 
-                foreach (string p in targets)
+            foreach (string p in targets)
+            {
+                bool existed = File.Exists(p);
+                string delErr;
+                if (!Util.DeleteWithRetry(p, out delErr))
                 {
-                    bool existed = File.Exists(p);
-                    string delErr;
-                    if (!Util.DeleteWithRetry(p, out delErr))
-                    {
-                        if (!string.IsNullOrEmpty(delErr)) Util.Log("删除文件失败: " + p + " — " + delErr);
-                        continue;
-                    }
-                    if (existed) { gone.Add(Path.GetFileName(p)); Util.Log("删除任务文件：" + p); }
+                    if (!string.IsNullOrEmpty(delErr)) Util.Log("删除文件失败: " + p + " — " + delErr);
+                    continue;
                 }
+                if (existed) { gone.Add(Path.GetFileName(p)); Util.Log("删除任务文件：" + p); }
+            }
 
             if (gone.Count > 0) ToastUi("已删除 " + string.Join("、", gone.ToArray()));
             else ToastUi("已从列表移除");
@@ -815,10 +797,10 @@ namespace GhBooster
             for (int i = _items.Count - 1; i >= 0; i--)
             {
                 DownloadItemView it = _items[i];
-                it.Width = _list.ClientSize.Width - 2;
+                it.Width = _list.ClientSize.Width - Theme.S(2);
                 it.Left = 0;
                 it.Top = y;
-                y += it.Height + 4;
+                y += it.Height + Theme.S(Theme.Tight);
             }
             _listContentH = y;
             int max = ListScrollMax();
@@ -831,7 +813,6 @@ namespace GhBooster
             _empty.Visible = _items.Count == 0;
             _list.Visible = _items.Count > 0;
         }
-
 
         void RefreshItems()
         {
@@ -847,12 +828,14 @@ namespace GhBooster
     }
 
     /// <summary>
-    /// 下载页空状态：虚线拖拽区。拖入链接直接开始下载；平时用来把“没有任务”这件事讲清楚。
+    /// 下载页空状态：拖入链接即可开始。
+    /// 不画虚线框（视觉噪音），只用居中的图标 + 三类支持的链接 + 一行运行参数。
     /// </summary>
     public sealed class DropZone : Control
     {
         public Action<string> Dropped;
         bool _hot;
+        int _mirrors = 13, _conns = 5;
 
         public DropZone()
         {
@@ -880,63 +863,41 @@ namespace GhBooster
             };
         }
 
+        public void SetStats(int mirrors, int conns)
+        {
+            _mirrors = mirrors;
+            _conns = conns;
+            Invalidate();
+        }
+
         protected override void OnPaint(PaintEventArgs e)
         {
             Graphics g = e.Graphics;
             g.Clear(Theme.Bg);
-            g.SmoothingMode = SmoothingMode.AntiAlias;
-
-            Rectangle border = new Rectangle(Theme.S(1), Theme.S(1),
-                Width - Theme.S(2), Height - Theme.S(2));
-            using (GraphicsPath path = Theme.RoundRect(border, Theme.S(12)))
-            using (Pen pen = new Pen(_hot ? Theme.Accent : ColorTranslator.FromHtml("#252C35"), Theme.SF(1.2f)))
+            if (_hot)
             {
-                pen.DashStyle = DashStyle.Dash;
-                pen.DashPattern = new float[] { 4f, 4f };
-                g.DrawPath(pen, path);
+                Theme.FillRound(g, new Rectangle(0, 0, Width, Height), Theme.S(10), Theme.Alpha(Theme.Accent, 18));
             }
 
             int cx = Width / 2;
-            int cy = Height / 2;
-            int box = Theme.S(56);
-            Rectangle ib = new Rectangle(cx - box / 2, cy - Theme.S(76), box, box);
-            Theme.FillRound(g, ib, box / 2, ColorTranslator.FromHtml("#0D1117"));
-            Theme.DrawRound(g, ib, box / 2, ColorTranslator.FromHtml("#21262D"), 1);
+            int top = Theme.S(56);
+            if (top + Theme.S(120) > Height) top = Math.Max(Theme.S(8), (Height - Theme.S(120)) / 2);
 
-            Color ac = _hot ? Theme.AccentHover : Theme.Accent;
-            using (Pen p = new Pen(ac, Theme.SF(2f)))
-            {
-                p.StartCap = LineCap.Round;
-                p.EndCap = LineCap.Round;
-                int ax = cx, ay = ib.Top + Theme.S(18);
-                g.DrawLine(p, ax, ay, ax, ay + Theme.S(16));
-                g.DrawLine(p, ax - Theme.S(6), ay + Theme.S(10), ax, ay + Theme.S(16));
-                g.DrawLine(p, ax + Theme.S(6), ay + Theme.S(10), ax, ay + Theme.S(16));
-            }
+            int iconBox = Theme.S(22);
+            Icons.Draw(g, Icons.Kind.Download, new Rectangle(cx - iconBox / 2, top, iconBox, iconBox),
+                _hot ? Theme.Accent : Theme.TextMute, Theme.SF(1.5f));
 
-            Font titleF = Theme.F(12.5f, FontStyle.Bold);
-            Font subF = Theme.F(9.5f);
-            Font hintF = Theme.F(8.5f);
+            Ui.Text(g, _hot ? "松开鼠标开始下载" : "拖入链接开始下载",
+                new Rectangle(Theme.S(24), top + Theme.S(36), Width - Theme.S(48), Theme.S(24)),
+                _hot ? Theme.Text : Theme.TextDim, UiRole.H2, Ui.Center);
 
-            Rectangle tr = new Rectangle(Theme.S(20), ib.Bottom + Theme.S(14),
-                Width - Theme.S(40), Theme.S(26));
-            TextRenderer.DrawText(g, _hot ? "松开鼠标，立即开始下载" : "还没有下载任务", titleF, tr,
-                Theme.Text, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter |
-                TextFormatFlags.NoPrefix);
+            Ui.Text(g, "release 资源 · /archive 压缩包 · 仓库主页（自动打包默认分支）",
+                new Rectangle(Theme.S(24), top + Theme.S(64), Width - Theme.S(48), Theme.S(18)),
+                Theme.TextMute, UiRole.Small, Ui.Center);
 
-            Rectangle sr = new Rectangle(Theme.S(20), tr.Bottom + Theme.S(2),
-                Width - Theme.S(40), Theme.S(24));
-            TextRenderer.DrawText(g,
-                _hot ? "会使用当前选中的加速线路" : "复制 GitHub 链接后点「开始下载」，或直接把链接拖进来",
-                subF, sr, Theme.TextDim,
-                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter |
-                TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
-
-            Rectangle hr = new Rectangle(Theme.S(20), sr.Bottom + Theme.S(6),
-                Width - Theme.S(40), Theme.S(20));
-            TextRenderer.DrawText(g, "支持 release 直链、archive 压缩包与仓库页链接", hintF, hr,
-                Theme.TextFaint, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter |
-                TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
+            string stats = _mirrors + " 个镜像  ·  " + _conns + " 路分片  ·  .ghdl 断点续传";
+            Ui.Text(g, stats, new Rectangle(Theme.S(24), top + Theme.S(88), Width - Theme.S(48), Theme.S(18)),
+                Theme.TextMute, UiRole.MonoSmall, Ui.Center);
         }
     }
 }

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
@@ -116,9 +116,9 @@ namespace GhBooster.Tests
             DownloadJobState.Failed(j, "失败原因");
             Check("任务: Failed + 消息", j.Status == JobStatus.Failed && j.Message == "失败原因" && DownloadJobState.IsTerminal(j.Status));
 
-            DownloadJobState.Completed(j, null);
-            Check("任务: Completed 是终态", j.Status == JobStatus.Completed && DownloadJobState.IsTerminal(j.Status));
-
+            DownloadJob jc = new DownloadJob();
+            DownloadJobState.Probing(jc, null); DownloadJobState.Downloading(jc, null); DownloadJobState.Completed(jc, null);
+            Check("任务: Completed 是终态", jc.Status == JobStatus.Completed && DownloadJobState.IsTerminal(jc.Status));
             DownloadJobState.Set(null, JobStatus.Failed, "x");
             Check("任务: Set(null) 安全", true);
 
@@ -373,7 +373,60 @@ namespace GhBooster.Tests
             Check("调度: Count", sched.Count == 2);
         }
 
+
+        // ---------- P3：状态机转移校验（问题 5 回归） ----------
+        static void JobStateTransitionTest()
+        {
+            DownloadJob j = new DownloadJob();
+            DownloadJobState.Probing(j, "探测");
+            DownloadJobState.Downloading(j, "下载");
+            DownloadJobState.Completed(j, "完成");
+            DownloadJobState.Downloading(j, "非法");
+            Check("状态机：Completed→Downloading 被拒绝", j.Status == JobStatus.Completed);
+            DownloadJobState.Queued(j, "非法");
+            Check("状态机：Completed→Queued 被拒绝", j.Status == JobStatus.Completed);
+            Check("状态机：CanTransit(Queued→Probing)", DownloadJobState.CanTransit(JobStatus.Queued, JobStatus.Probing));
+            Check("状态机：CanTransit(Completed→Failed) 拒绝", !DownloadJobState.CanTransit(JobStatus.Completed, JobStatus.Failed));
+
+            DownloadJob j2 = new DownloadJob();
+            DownloadJobState.Failed(j2, "失败");
+            DownloadJobState.Queued(j2, "重试");
+            Check("状态机：Failed→Queued 允许重试", j2.Status == JobStatus.Queued);
+
+            DownloadJob j3 = new DownloadJob();
+            DownloadJobState.Canceled(j3, "取消");
+            DownloadJobState.Downloading(j3, "非法");
+            Check("状态机：Canceled→Downloading 被拒绝", j3.Status == JobStatus.Canceled);
+        }
+
+        // ---------- P3：SwitchOn 同步（问题 1 回归，源码级） ----------
+        static void WebEffectsSwitchOnTest()
+        {
+            string text = null;
+            string srcDir = Environment.GetEnvironmentVariable("GHB_SRC_DIR");
+            if (!string.IsNullOrEmpty(srcDir)) {
+                string direct = System.IO.Path.Combine(srcDir, "UI", "Pages", "PageAccel.cs");
+                if (System.IO.File.Exists(direct)) text = System.IO.File.ReadAllText(direct);
+            }
+            string p = System.IO.Directory.GetCurrentDirectory();
+            for (int i = 0; i < 6 && text == null; i++)
+            {
+                string cand = System.IO.Path.Combine(p, "src", "UI", "Pages", "PageAccel.cs");
+                if (System.IO.File.Exists(cand)) { text = System.IO.File.ReadAllText(cand); break; }
+                p = System.IO.Path.GetDirectoryName(p);
+                if (string.IsNullOrEmpty(p)) break;
+            }
+            if (text == null)
+            {
+                Check("P3：PageAccel 源码可读（校验 SwitchOn 同步）", false, "找不到 PageAccel.cs");
+                return;
+            }
+            Check("P3：SetWebExit 同步 _webEffects.SwitchOn", text.Contains("_webEffects.SwitchOn = switchOn;"));
+            Check("P3：ToggleProxy 同步 _webEffects.SwitchOn", text.Contains("_webEffects.SwitchOn = on;"));
+        }
+
         static int Main()
+
         {
             try
             {
@@ -383,6 +436,8 @@ namespace GhBooster.Tests
                 PipelineCancel100msTest();
                 SidecarStoreTest();
                 FileFinalizerTest();
+                JobStateTransitionTest();
+                WebEffectsSwitchOnTest();
                 ChunkWriterTest();
                 ProbeServiceTest();
                 EndpointSchedulerTest();

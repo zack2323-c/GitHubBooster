@@ -30,6 +30,14 @@ namespace GhBooster.Tests
             string outside = args.Length > 0 ? args[0] : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "ghb_p0_out");
             string tempDir = args.Length > 1 ? args[1] : Path.Combine(Path.GetTempPath(), "ghb_p0_temp");
 
+            // 0) 清掉测试目录里的历史残留（上一次运行的 log.txt 会让「不写文件」误判）
+            try
+            {
+                if (Directory.Exists(outside))
+                    foreach (string f in Directory.GetFiles(outside)) File.Delete(f);
+            }
+            catch { }
+
             // 1) GHB_DATA_DIR 覆盖 DataDir（非 Temp 目录）
             Environment.SetEnvironmentVariable("GHB_DATA_DIR", outside);
             Check("GHB_DATA_DIR 覆盖 DataDir", Util.DataDir == outside);

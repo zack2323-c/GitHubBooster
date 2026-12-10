@@ -5,109 +5,140 @@ using System.Windows.Forms;
 
 namespace GhBooster
 {
-    /// <summary>P3-6：界面骨架构建（侧栏/标题栏/内容区/Toast）——从 MainForm 构造迁出。</summary>
+    /// <summary>
+    /// 界面骨架：侧栏（品牌 / 导航 / 运行状态）、标题栏、内容区。
+    /// 全部尺寸取自 Theme 的 4px 栅格，这里不再出现散数。
+    /// </summary>
     internal static class ChromeBuilder
     {
+        public const int SideWidth = 236;
+        public const int CaptionH = 40;
+
         public static Panel BuildSidebar(MainForm main, Action<int> showPage)
         {
             Panel side = new Panel();
             side.BackColor = Theme.Sidebar;
             side.Dock = DockStyle.Left;
-            side.Width = Theme.S(250);
+            side.Width = Theme.S(SideWidth);
             main.SetSide(side);
             main.Controls.Add(side);
 
-            Panel logo = new Panel();
-            logo.Height = Theme.S(96);
-            logo.Dock = DockStyle.Top;
-            logo.BackColor = Theme.Sidebar;
-            logo.Paint += delegate (object s, PaintEventArgs e)
+            // ---------------- 品牌 ----------------
+            Panel brand = new Panel();
+            brand.BackColor = Theme.Sidebar;
+            brand.Paint += delegate (object s, PaintEventArgs e)
             {
                 Graphics g = e.Graphics;
                 g.SmoothingMode = SmoothingMode.AntiAlias;
                 g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                Image img = IconFactory.Logo();
-                Rectangle box = new Rectangle(Theme.S(20), Theme.S(26), Theme.S(40), Theme.S(40));
-                if (img != null) g.DrawImage(img, box);
-                else Theme.FillRound(g, box, Theme.S(10), Theme.Accent);
-                TextRenderer.DrawText(g, "GitHub 加速器", Theme.F(11f, FontStyle.Bold),
-                    new Rectangle(Theme.S(70), Theme.S(26), Theme.S(172), Theme.S(24)), Theme.Text,
-                    TextFormatFlags.NoPrefix | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
-                TextRenderer.DrawText(g, "下载 · 克隆 · 网页加速", Theme.F(8f),
-                    new Rectangle(Theme.S(70), Theme.S(52), Theme.S(172), Theme.S(20)), Theme.TextFaint,
-                    TextFormatFlags.NoPrefix | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
-            };
+                Icons.BrandMark(g, Theme.R(20, 26, 32, 32));
 
+                Ui.Text(g, "GitHub 加速器", Theme.R(60, 23, SideWidth - 72, 22), Theme.Text, UiRole.Body,
+                    TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+                Ui.Text(g, "下载 · 克隆 · 网页加速", Theme.R(60, 45, SideWidth - 72, 16), Theme.TextMute, UiRole.Caption);
+            };
+            side.Controls.Add(brand);
+
+            // ---------------- 底部运行状态 ----------------
             Panel bottom = new Panel();
-            bottom.Dock = DockStyle.Bottom;
-            bottom.Height = Theme.S(124);
             bottom.BackColor = Theme.Sidebar;
             bottom.Paint += delegate (object s, PaintEventArgs e)
             {
                 Graphics g = e.Graphics;
-                using (Pen p = new Pen(ColorTranslator.FromHtml("#161B22")))
-                    g.DrawLine(p, Theme.S(20), 0, bottom.Width - Theme.S(20), 0);
-                TextRenderer.DrawText(g, main.StatusText, Theme.F(8.5f),
-                    new Rectangle(Theme.S(22), Theme.S(16), bottom.Width - Theme.S(40), Theme.S(96)),
-                    Theme.TextFaint, TextFormatFlags.NoPrefix | TextFormatFlags.WordBreak);
+                Theme.Hair(g, Theme.S(20), 0, bottom.Width - Theme.S(20));
+
+                Color dot = main.StatusProxyRunning ? Theme.Ok : Theme.TextMute;
+                Ui.Dot(g, Theme.S(26), Theme.S(22), dot, Theme.S(6));
+                Ui.Text(g, "代理", Theme.R(36, 12, 44, 20), Theme.TextMute, UiRole.Caption);
+                Ui.Text(g, main.StatusProxyText, Theme.R(84, 12, SideWidth - 96, 20),
+                    main.StatusProxyRunning ? Theme.TextDim : Theme.TextMute, UiRole.MonoSmall);
+
+                Ui.Text(g, main.StatusFlowText, Theme.R(20, 38, SideWidth - 36, 18), Theme.TextMute, UiRole.MonoSmall);
+                Ui.Text(g, main.StatusMirrorText, Theme.R(20, 58, SideWidth - 36, 18), Theme.TextMute, UiRole.MonoSmall);
             };
             side.Controls.Add(bottom);
 
-            NavItem navAbout = main.CreateNavEx("关于", "ⓘ", 6);
-            NavItem navIp = main.CreateNavEx("IP 优选", "⬡", 5);
-            NavItem navSettings = main.CreateNavEx("设置", "⚙", 4);
-            NavItem navAccel = main.CreateNavEx("网页加速", "◎", 3);
-            NavItem navClone = main.CreateNavEx("克隆仓库", "⑂", 2);
-            NavItem navDownload = main.CreateNavEx("下载", "↓", 1);
+            // ---------------- 导航 ----------------
+            Panel nav = new Panel();
+            nav.BackColor = Theme.Sidebar;
+            nav.Paint += delegate (object s, PaintEventArgs e)
+            {
+                Ui.Text(e.Graphics, "工作区", Theme.R(20, 12, SideWidth - 36, 16), Theme.TextMute, UiRole.Caption);
+            };
+            side.Controls.Add(nav);
+
+            NavItem navDownload = main.CreateNavEx("下载", "", 1);
+            NavItem navClone = main.CreateNavEx("克隆仓库", "", 2);
+            NavItem navAccel = main.CreateNavEx("网页加速", "", 3);
+            NavItem navIp = main.CreateNavEx("IP 优选", "", 5);
+            NavItem navSettings = main.CreateNavEx("设置", "", 4);
+            NavItem navAbout = main.CreateNavEx("关于", "", 6);
             main.SetNavs(navDownload, navClone, navAccel, navSettings, navIp, navAbout);
 
-            side.Controls.Add(navAbout);
-            side.Controls.Add(navIp);
-            side.Controls.Add(navSettings);
-            side.Controls.Add(navAccel);
-            side.Controls.Add(navClone);
-            side.Controls.Add(navDownload);
+            NavItem[] items = new NavItem[] { navDownload, navClone, navAccel, navIp, navSettings, navAbout };
+            foreach (NavItem it in items) { it.Dock = DockStyle.None; nav.Controls.Add(it); }
 
             navDownload.Click += delegate { showPage(0); };
             navClone.Click += delegate { showPage(1); };
             navAccel.Click += delegate { showPage(2); };
-            navSettings.Click += delegate { showPage(3); };
             navIp.Click += delegate { showPage(4); };
+            navSettings.Click += delegate { showPage(3); };
             navAbout.Click += delegate { showPage(5); };
 
-            Panel navGap = new Panel();
-            navGap.Dock = DockStyle.Top;
-            navGap.Height = Theme.S(10);
-            navGap.BackColor = Theme.Sidebar;
-            side.Controls.Add(navGap);
+            nav.Resize += delegate
+            {
+                int y = Theme.S(36);
+                foreach (NavItem it in items)
+                {
+                    it.Location = new Point(Theme.S(12), y);
+                    it.Width = nav.ClientSize.Width - Theme.S(24);
+                    it.Height = Theme.S(38);
+                    y += Theme.S(40);
+                }
+            };
 
-            side.Controls.Add(logo);   // 最后加 → 排在最上面
+            // 三段用手工布局，不依赖 Dock 顺序：品牌 88 / 导航自适应 / 状态 96
+            side.Resize += delegate
+            {
+                int w = side.ClientSize.Width;
+                int h = side.ClientSize.Height;
+                brand.Bounds = new Rectangle(0, 0, w, Theme.S(88));
+                bottom.Bounds = new Rectangle(0, Math.Max(Theme.S(88), h - Theme.S(96)), w, Theme.S(96));
+                nav.Bounds = new Rectangle(0, Theme.S(88), w,
+                    Math.Max(0, h - Theme.S(88) - Theme.S(96)));
+                nav.PerformLayout();
+                side.Invalidate(true);
+            };
+
             return side;
         }
 
         public static Panel BuildCaption(MainForm main, MouseEventHandler drag)
         {
             Panel cap = new Panel();
-            cap.Height = Theme.S(48);
+            cap.Height = Theme.S(CaptionH);
             cap.Dock = DockStyle.Top;
-            cap.BackColor = Theme.Bg;
+            cap.BackColor = Theme.Sidebar;
             main.Controls.Add(cap);
 
-            CaptionButton btnClose = new CaptionButton(); btnClose.ButtonKind = CaptionButton.Kind.Close;
-            CaptionButton btnMin = new CaptionButton(); btnMin.ButtonKind = CaptionButton.Kind.Minimize;
-            btnMin.Dock = DockStyle.Right; btnClose.Dock = DockStyle.Right;
+            CaptionButton btnClose = new CaptionButton();
+            btnClose.ButtonKind = CaptionButton.Kind.Close;
+            CaptionButton btnMin = new CaptionButton();
+            btnMin.ButtonKind = CaptionButton.Kind.Minimize;
+            btnClose.Dock = DockStyle.Right;
+            btnMin.Dock = DockStyle.Right;
             btnClose.Click += delegate { main.Close(); };
             btnMin.Click += delegate { main.WindowState = FormWindowState.Minimized; };
-            cap.Controls.Add(btnMin); cap.Controls.Add(btnClose);
+            cap.Controls.Add(btnMin);
+            cap.Controls.Add(btnClose);
 
             cap.MouseDown += drag;
             cap.Paint += delegate (object s, PaintEventArgs e)
             {
-                TextRenderer.DrawText(e.Graphics, "GitHub 加速器", Theme.F(9.5f),
-                    new Rectangle(Theme.S(22), 0, Theme.S(600), cap.Height), Theme.TextFaint,
-                    TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
-                using (Pen p = new Pen(ColorTranslator.FromHtml("#161B22")))
-                    e.Graphics.DrawLine(p, Theme.S(220), cap.Height - 1, cap.Width, cap.Height - 1);
+                // 左侧与侧栏同色，右侧内容区稍微提亮，形成一条不靠描边的分界
+                int sx = Theme.S(SideWidth);
+                using (SolidBrush b = new SolidBrush(Theme.Bg))
+                    e.Graphics.FillRectangle(b, sx, 0, cap.Width - sx, cap.Height);
             };
             return cap;
         }

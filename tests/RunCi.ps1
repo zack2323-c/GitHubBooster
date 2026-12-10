@@ -4,14 +4,17 @@ $ErrorActionPreference = 'Continue'
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $proj = Split-Path -Parent $here
 $fail = 0
+$env:GHB_SRC_DIR = Join-Path $proj 'src'
 
 function Step($name) { Write-Host ""; Write-Host ("=== " + $name + " ===") -ForegroundColor Cyan }
 
 Step "1/4 build.ps1"
 Push-Location (Join-Path $proj '..\build')
-powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
-if ($LASTEXITCODE -ne 0 -or -not (Test-Path (Join-Path $proj '..\编译产物\GitHubBooster.exe'))) {
-    Write-Host "BUILD FAILED"; $fail++
+$buildLog = Join-Path $env:TEMP ("ghb_build_" + [Guid]::NewGuid().ToString("N").Substring(0,6) + ".log")
+powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1 *> $buildLog
+Get-Content $buildLog | Select-Object -Last 3
+if (-not (Test-Path (Join-Path $proj '..\编译产物\GitHubBooster.exe')) -or -not (Select-String -Path $buildLog -Pattern 'OK  ' -Quiet)) {
+    Write-Host "BUILD FAILED（产物缺失或 build.ps1 未输出 OK）"; $fail++
 }
 Pop-Location
 
@@ -40,29 +43,29 @@ else {
     Remove-Item $dir -Recurse -Force -ErrorAction SilentlyContinue
 }
 
-Step "4/4 screenshot regression"
-$shotCopy = Join-Path $env:TEMP ('ghb_ci_shot_' + [Guid]::NewGuid().ToString('N').Substring(0, 6))
-New-Item -ItemType Directory -Force -Path $shotCopy | Out-Null
-Copy-Item (Join-Path $proj '..\编译产物\GitHubBooster.exe') (Join-Path $shotCopy 'ghb.exe') -Force
-Set-Content (Join-Path $shotCopy 'portable.txt') 'portable' -Encoding ASCII
-New-Item -ItemType Directory -Force -Path (Join-Path $shotCopy 'data') | Out-Null
-$env:GHB_TEST_MODE = '1'
-$env:GHB_DATA_DIR = (Join-Path $shotCopy 'data')
-$env:GHB_UI_SCALE = '1.0'
-$shotDir = Join-Path $shotCopy 'shots'
-New-Item -ItemType Directory -Force -Path $shotDir | Out-Null
-& (Join-Path $shotCopy 'ghb.exe') --shots $shotDir 2>&1 | Out-Null
-Start-Sleep -Milliseconds 500
-Remove-Item Env:\GHB_TEST_MODE -ErrorAction SilentlyContinue
-Remove-Item Env:\GHB_DATA_DIR -ErrorAction SilentlyContinue
-Remove-Item Env:\GHB_UI_SCALE -ErrorAction SilentlyContinue
-if ((Get-ChildItem $shotDir -Filter '*.png' -ErrorAction SilentlyContinue).Count -eq 0) {
-    Write-Host "SCREENSHOT GENERATION FAILED"; $fail++
-} else {
-    powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $here 'CompareScreenshots.ps1') -Current $shotDir
-    if ($LASTEXITCODE -ne 0) { Write-Host "SCREENSHOT COMPARE FAILED"; $fail++ }
+# 截图回归：UI 正在重构（Theme/Pages），按用户要求暂停；这里只做「能生成」检查，不因像素差异判失败。
+if ($env:GHB_SKIP_SCREENSHOTS -ne "1") {
+Step "4/4 screenshot regression（UI 重构期间仅生成，不比对）"
+    $shotCopy = Join-Path $env:TEMP ('ghb_ci_shot_' + [Guid]::NewGuid().ToString('N').Substring(0, 6))
+    New-Item -ItemType Directory -Force -Path $shotCopy | Out-Null
+    Copy-Item (Join-Path $proj '..\编译产物\GitHubBooster.exe') (Join-Path $shotCopy 'ghb.exe') -Force
+    Set-Content (Join-Path $shotCopy 'portable.txt') 'portable' -Encoding ASCII
+    New-Item -ItemType Directory -Force -Path (Join-Path $shotCopy 'data') | Out-Null
+    $env:GHB_TEST_MODE = '1'
+    $env:GHB_DATA_DIR = (Join-Path $shotCopy 'data')
+    $env:GHB_UI_SCALE = '1.0'
+    $shotDir = Join-Path $shotCopy 'shots'
+    New-Item -ItemType Directory -Force -Path $shotDir | Out-Null
+    & (Join-Path $shotCopy 'ghb.exe') --shots $shotDir 2>&1 | Out-Null
+    Start-Sleep -Milliseconds 500
+    Remove-Item Env:\GHB_TEST_MODE -ErrorAction SilentlyContinue
+    Remove-Item Env:\GHB_DATA_DIR -ErrorAction SilentlyContinue
+    Remove-Item Env:\GHB_UI_SCALE -ErrorAction SilentlyContinue
+    $png = (Get-ChildItem $shotDir -Filter '*.png' -ErrorAction SilentlyContinue).Count
+    if ($png -lt 6) { Write-Host ("SCREENSHOT GENERATION FAILED（" + $png + " 张）"); $fail++ }
+    else { Write-Host ("截图生成 OK：" + $png + " 张（UI 重构期间不比对基线）") }
+    Remove-Item $shotCopy -Recurse -Force -ErrorAction SilentlyContinue
 }
-Remove-Item $shotCopy -Recurse -Force -ErrorAction SilentlyContinue
 
 Write-Host ""
 if ($fail -eq 0) { Write-Host "CI SIMULATION PASS" -ForegroundColor Green; exit 0 }

@@ -30,7 +30,7 @@ namespace GhBooster
             Util.Log("看门狗：代理已停止但系统代理仍开着，自动还原（避免整机断网）");
             MainForm.SetSystemProxy(false);
             _main.Settings.ProxyEnabled = false;
-            SettingsStore.Save(_main.Settings);
+            SettingsService.Save(_main.Settings);
             if (_main.AccelPage != null) _main.AccelPage.OnProxyDied();
             _main.Toast("代理意外停止，系统代理已自动还原");
         }
@@ -58,6 +58,7 @@ namespace GhBooster
 
 public void ApplyAutoStart(bool on)
 {
+    if (Util.TestMode) return;   // P0：测试模式不得改真实注册表（HKCU\...\Run）
     try
     {
         using (Microsoft.Win32.RegistryKey k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(
@@ -153,7 +154,7 @@ internal void ShowHostsNeedsAdmin(string msg)
 
         public void ApplySettings()
         {
-            SettingsStore.Save(_main.Settings);
+            SettingsService.Save(_main.Settings);
             _main.ApplyAutoStart(_main.Settings.AutoStart);
         }
 

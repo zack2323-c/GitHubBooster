@@ -8,16 +8,34 @@ namespace GhBooster
     // P3-6：MainForm 按职责拆成多个 partial 文件，主文件控制在 800 行以内。
     public sealed partial class MainForm
     {
+        // 侧栏底部状态块的数据（分开存，才能按等宽字体分两行排版）
+        public bool StatusProxyRunning;
+        public string StatusProxyText = "未启动";
+        public string StatusFlowText = "连接 0 · 0 B";
+        public string StatusMirrorText = "镜像 0 / 0";
+
         public void RefreshStatus()
         {
-            string s = "";
             bool running = Proxy != null && Proxy.Running;
+            StatusProxyRunning = running;
             if (running)
-                s += "● 网页加速中  127.0.0.1:" + Proxy.Port + "\n连接 " + Proxy.ActiveConnections +
-                     "  流量 " + Util.HumanSize(Interlocked.Read(ref Proxy.TotalBytes));
+            {
+                StatusProxyText = "127.0.0.1:" + Proxy.Port;
+                StatusFlowText = "连接 " + Proxy.ActiveConnections +
+                                 " · " + Util.HumanSize(Interlocked.Read(ref Proxy.TotalBytes));
+            }
             else
-                s += "○ 网页加速未开启";
-            s += "\n镜像 " + Settings.Mirrors.FindAll(delegate (MirrorDef m) { return m.Enabled; }).Count + " 条";
+            {
+                StatusProxyText = "未启动";
+                StatusFlowText = "连接 0 · 0 B";
+            }
+
+            List<MirrorDef> all = Settings.Mirrors;
+            int enabled = 0;
+            foreach (MirrorDef m in all) if (m.Enabled) enabled++;
+            StatusMirrorText = "镜像 " + enabled + " / " + all.Count + " 启用";
+
+            string s = (running ? "网页加速中" : "网页加速未开启") + "\n" + StatusProxyText + "\n" + StatusFlowText + "\n" + StatusMirrorText;
             if (s != _statusText)
             {
                 _statusText = s;
