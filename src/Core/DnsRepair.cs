@@ -170,7 +170,7 @@ namespace GhBooster
         public static string SetPublicDns(out string detail)
         {
             detail = "";
-            if (!Util.IsAdmin()) return "需要管理员权限才能修改 DNS。请右键本程序「以管理员身份运行」后重试。";
+            if (!ElevationService.IsAdmin()) return "需要管理员权限才能修改 DNS。请右键本程序「以管理员身份运行」后重试。";
             string adapter = ActiveAdapterName();
             if (string.IsNullOrEmpty(adapter)) return "没有找到活动网卡，无法修改 DNS。";
 
@@ -190,7 +190,7 @@ namespace GhBooster
         public static string RestoreDns(out string detail)
         {
             detail = "";
-            if (!Util.IsAdmin()) return "需要管理员权限才能还原 DNS。";
+            if (!ElevationService.IsAdmin()) return "需要管理员权限才能还原 DNS。";
             string adapter, original;
             LoadOriginal(out adapter, out original);
             if (string.IsNullOrEmpty(adapter)) return "没有找到可还原的记录。";

@@ -526,7 +526,7 @@ namespace GhBooster
             DnsRepair.Result r = DnsRepair.Check();
             _main.Toast(r.Summary());
             if (!r.Polluted && r.SystemOk) return;
-            if (!Util.IsAdmin())
+            if (!ElevationService.IsAdmin())
             {
                 _main.Toast("修改 DNS 需要管理员权限：请右键以管理员身份运行");
                 return;
@@ -544,7 +544,7 @@ namespace GhBooster
 
         void RestoreDns()
         {
-            if (!Util.IsAdmin()) { _main.Toast("需要管理员权限：请右键以管理员身份运行"); return; }
+            if (!ElevationService.IsAdmin()) { _main.Toast("需要管理员权限：请右键以管理员身份运行"); return; }
             string detail;
             string err = DnsRepair.RestoreDns(out detail);
             if (string.IsNullOrEmpty(err)) _main.Toast("DNS 已还原（" + detail + "）");

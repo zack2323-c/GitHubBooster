@@ -231,7 +231,7 @@ namespace GhBooster
             RestoreSwitchesInBackground();
 
             // 非管理员启动：写不了 hosts，自动改用系统代理并提示
-            if (!Util.TestMode && Settings.WebExitMode == 0 && !Util.IsAdmin())
+            if (!Util.TestMode && Settings.WebExitMode == 0 && !ElevationService.IsAdmin())
             {
                 Settings.WebExitMode = 1;
                 SettingsStore.Save(Settings);
@@ -329,7 +329,7 @@ namespace GhBooster
                 {
                     DnsRepair.Result dr = DnsRepair.Check();
                     if (!dr.Polluted) return;
-                    if (Util.IsAdmin())
+                    if (ElevationService.IsAdmin())
                     {
                         string dnsDetail;
                         string dnsErr = DnsRepair.SetPublicDns(out dnsDetail);

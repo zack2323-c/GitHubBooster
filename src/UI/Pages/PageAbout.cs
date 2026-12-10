@@ -59,7 +59,7 @@ namespace GhBooster
             _elevateBtn = new FlatButton();
             _elevateBtn.Text = "以管理员重启";
             _elevateBtn.Primary = true;
-            _elevateBtn.Visible = !Util.IsAdmin();
+            _elevateBtn.Visible = !ElevationService.IsAdmin();
             _elevateBtn.Click += delegate { RestartAsAdmin(); };
             _info.Controls.Add(_elevateBtn);
 
@@ -148,7 +148,7 @@ namespace GhBooster
             string p = Util.LogFile;
             try { if (!System.IO.File.Exists(p)) System.IO.File.WriteAllText(p, ""); } catch { }
 
-            if (!Util.IsAdmin())
+            if (!ElevationService.IsAdmin())
             {
                 try { Clipboard.SetText(p); } catch { }
                 MessageBox.Show(owner,
@@ -169,7 +169,7 @@ namespace GhBooster
             string p = Util.DataDir;
             try { if (!System.IO.Directory.Exists(p)) System.IO.Directory.CreateDirectory(p); } catch { }
 
-            if (!Util.IsAdmin())
+            if (!ElevationService.IsAdmin())
             {
                 try { Clipboard.SetText(p); } catch { }
                 MessageBox.Show(owner,
@@ -230,7 +230,7 @@ namespace GhBooster
 
             _values[0] = "v" + Version + "  (" + BuildDate + ")";
             _values[1] = FrameworkName() + "  ·  " + System.Environment.Version;
-            _values[2] = Util.IsAdmin() ? "管理员" : "普通用户";
+            _values[2] = ElevationService.IsAdmin() ? "管理员" : "普通用户";
             _values[3] = git == null ? "未检测到" : (ShortGit(gitVer) + "  ·  " + git);
             _values[4] = total + " 个（启用 " + enabled + "）";
             _values[5] = _main.Settings.SaveDir;
