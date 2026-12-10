@@ -11,7 +11,7 @@ namespace GhBooster
     /// 用表格而不是卡片堆叠：域名 / IP / 延迟条 / 数值四列，行间只有 1px 分隔线，
     /// 延迟条共用 0–800ms 的轴，横向长短直接可比。
     /// </summary>
-    public sealed class PageIp : PageBase
+    public sealed partial class PageIp : PageBase
     {
         readonly MainForm _main;
         Panel _head;
@@ -19,203 +19,14 @@ namespace GhBooster
         FlatButton _btnRefresh;
         FlatButton _btnEditHosts;
         FlatButton _btnResetHosts;
-        const int MaxMs = 800;
+        internal const int MaxMs = 800;
         const string EmptyHint = "hosts 中没有本程序写入的条目\r\n在「网页加速」选择 IP 直连后，会自动测速并写入";
         string _emptyText;
-        readonly List<Row> _rows = new List<Row>();
+        readonly List<IpRow> _rows = new List<IpRow>();
         List<HostsManager.Entry> _entries = new List<HostsManager.Entry>();
         bool _measuring;
 
-        sealed class Row : Control
-        {
-            public string Domain = "";
-            public string Ip = "";
-            public int LatencyMs = -1;
-            public bool Alive;
-            public bool Pending;
-            public bool Waiting;
-            bool _hover;
 
-            public Row()
-            {
-                SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer |
-                         ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
-                Height = Theme.S(40);
-                BackColor = Theme.Bg;
-            }
-
-            protected override void OnMouseEnter(EventArgs e) { _hover = true; Invalidate(); base.OnMouseEnter(e); }
-            protected override void OnMouseLeave(EventArgs e) { _hover = false; Invalidate(); base.OnMouseLeave(e); }
-
-            public static void Columns(int w, out Rectangle dom, out Rectangle ip, out Rectangle lat, out Rectangle val)
-            {
-                int pad = Theme.S(12);
-                int valW = Theme.S(74);
-                int latW = Theme.S(120);
-                int ipW = Theme.S(142);
-                int x = pad + Theme.S(18);
-                int right = w - pad;
-                val = new Rectangle(right - valW, 0, valW, 0);
-                lat = new Rectangle(val.X - Theme.S(Theme.Tight) - latW, 0, latW, 0);
-                ip = new Rectangle(lat.X - Theme.S(Theme.Gutter) - ipW, 0, ipW, 0);
-                dom = new Rectangle(x, 0, Math.Max(Theme.S(100), ip.X - Theme.S(Theme.Tight) - x), 0);
-            }
-
-            protected override void OnPaint(PaintEventArgs e)
-            {
-                Graphics g = e.Graphics;
-                g.Clear(Theme.Bg);
-                if (_hover) Theme.FillRound(g, new Rectangle(0, 1, Width - 1, Height - 2), Theme.S(4), Theme.Alpha(Theme.Hover, 120));
-
-                Rectangle dom, ip, lat, val;
-                Columns(Width, out dom, out ip, out lat, out val);
-
-                // 可达性点
-                Color status = Pending ? Theme.TextMute : (Alive ? Theme.Ok : Theme.Bad);
-                Ui.Dot(g, Theme.S(12) + Theme.S(3), Height / 2, status, Theme.S(6));
-
-                Ui.Text(g, Domain, new Rectangle(dom.X, 0, dom.Width, Height), Theme.Text, UiRole.Small);
-                Ui.Text(g, Ip, new Rectangle(ip.X, 0, ip.Width, Height), Theme.TextMute, UiRole.Mono);
-
-                int ms = LatencyMs;
-                Color lc = Theme.TextMute;
-                string txt;
-                if (Pending)
-                {
-                    txt = Waiting ? "待写入" : "测速中";
-                    lc = Waiting ? Theme.TextMute : Theme.Accent;
-                }
-                else if (!Alive) { txt = "不可达"; lc = Theme.Bad; }
-                else if (ms < 0) { txt = "—"; }
-                else
-                {
-                    txt = ms + " ms";
-                    lc = ms < 200 ? Theme.Ok : (ms < MaxMs * 0.85 ? Theme.Warn : Theme.Bad);
-                }
-
-                // 延迟条 + 数值（等宽，右对齐）
-                if (!Pending && Alive && ms > 0)
-                {
-                    Rectangle tr = new Rectangle(lat.X, (Height - Theme.S(10)) / 2, lat.Width, Theme.S(10));
-                    Chart.Latency(g, tr, ms, MaxMs, lc);
-                }
-                Ui.Text(g, txt, new Rectangle(val.X, 0, val.Width, Height), lc, UiRole.MonoSmall, Ui.Right);
-
-                Theme.Hair(g, Theme.S(12), Height - 1, Width - Theme.S(12));
-            }
-        }
-
-        public PageIp(MainForm main)
-        {
-            _main = main;
-            Title = "IP 优选";
-            Subtitle = "hosts 中生效的 GitHub 域名，与实时 TCP 443 握手延迟（0–" + MaxMs + " ms 轴）";
-
-            _main.OnProbeProgress = delegate (string domain, string ip)
-            {
-                try { BeginInvoke(new Action(delegate { ApplyProgress(domain, ip); })); } catch { }
-            };
-            _main.OnProbeFinished = delegate (System.Collections.Generic.List<HostsManager.Entry> list)
-            {
-                try { BeginInvoke(new Action(delegate { ApplyPreview(list); })); } catch { }
-            };
-            _main.OnProbeMeasured = delegate (System.Collections.Generic.List<HostsManager.Entry> list)
-            {
-                try { BeginInvoke(new Action(delegate { ApplyMeasured(list); })); } catch { }
-            };
-            _main.OnHostsSilentUpdate = delegate (System.Collections.Generic.List<HostsManager.Entry> list)
-            {
-                try { BeginInvoke(new Action(delegate { UpdateRowsInPlace(list); })); } catch { }
-            };
-
-            // ---- 顶部卡片 ----
-            _head = new Panel();
-            _head.BackColor = Theme.Card;
-            _head.Paint += delegate (object s, PaintEventArgs e) { PaintHead(e.Graphics, _head.Width); };
-            Controls.Add(_head);
-
-            _btnRefresh = new FlatButton();
-            _btnRefresh.Text = "刷新 IP";
-            _btnRefresh.Primary = true;
-            _btnRefresh.Click += delegate { RefreshIpNow(); };
-            _head.Controls.Add(_btnRefresh);
-
-            _btnEditHosts = new FlatButton();
-            _btnEditHosts.Text = "编辑 hosts";
-            _head.Controls.Add(_btnEditHosts);
-            _btnEditHosts.Click += delegate
-            {
-                string msg;
-                if (!HostsManager.OpenInEditor(out msg))
-                    MessageBox.Show(this, "打开失败：\r\n\r\n" + msg, "打开 hosts",
-                        MessageBoxButtons.OK, MessageBoxIcon.Warning);
-            };
-
-            _btnResetHosts = new FlatButton();
-            _btnResetHosts.Text = "还原 hosts";
-            _btnResetHosts.Danger = true;
-            _head.Controls.Add(_btnResetHosts);
-            _btnResetHosts.Click += delegate
-            {
-                if (MessageBox.Show(this,
-                    "这会把 hosts 文件恢复成 Windows 初始状态：\r\n\r\n" +
-                    "· 本程序写入的 GitHub 优选条目会被清掉\r\n" +
-                    "· 你自己加的其他条目也会被清掉\r\n" +
-                    "· 原文件会先备份为 hosts.bak-时间戳\r\n\r\n" +
-                    "确定要继续吗？",
-                    "还原 hosts", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
-
-                _main.Toast("正在还原 hosts…（会请求管理员权限）");
-                _main.CancelHostsPipeline();
-
-                System.Threading.Tasks.Task.Run(delegate
-                {
-                    string msg = "";
-                    bool ok = false;
-                    try { ok = HostsManager.RestoreDefault(out msg); }
-                    catch (Exception ex) { msg = ex.Message; }
-
-                    try
-                    {
-                        BeginInvoke(new Action(delegate
-                        {
-                            if (ok)
-                            {
-                                RefreshAll();
-                                _main.Toast("hosts 已还原为默认");
-                            }
-                            else
-                            {
-                                MessageBox.Show(this, "还原失败：\r\n\r\n" + msg, "还原 hosts",
-                                    MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                            }
-                        }));
-                    }
-                    catch { }
-                });
-            };
-
-            // ---- 表格 ----
-            _list = new Panel();
-            _list.BackColor = Theme.Bg;
-            _list.AutoScroll = true;
-            _list.Paint += delegate (object s, PaintEventArgs e)
-            {
-                if (_rows != null && _rows.Count > 0)
-                {
-                    DrawHeadRow(e.Graphics, _list.ClientSize.Width);
-                    return;
-                }
-                string msg = string.IsNullOrEmpty(_emptyText) ? EmptyHint : _emptyText;
-                Ui.Text(e.Graphics, msg, new Rectangle(Theme.S(16), Theme.S(24), _list.ClientSize.Width - Theme.S(32), Theme.S(60)),
-                    Theme.TextMute, UiRole.Small,
-                    TextFormatFlags.HorizontalCenter | TextFormatFlags.Top | TextFormatFlags.NoPrefix | TextFormatFlags.WordBreak);
-            };
-            Controls.Add(_list);
-
-            Resize += delegate { DoLayout(); };
-            VisibleChanged += delegate { if (Visible) RefreshAll(); };
-        }
 
         // ---------------------------------------------------------------- 顶部卡片
 
@@ -243,45 +54,13 @@ namespace GhBooster
                     Theme.TextDim, UiRole.MonoSmall);
         }
 
-        string BuildStatusLine()
-        {
-            DateTime? upd = HostsManager.LastUpdated();
-            string s = upd.HasValue
-                ? "上次更新 " + upd.Value.ToString("MM-dd HH:mm") + " · 每 " + MainForm.REFRESH_MINUTES + " 分钟更换"
-                : "尚未写入";
-            try
-            {
-                int poolCount = IpPool.DomainCount(IpPool.DefaultMaxAgeHours);
-                double poolOldest = IpPool.OldestAgeHours();
-                if (poolCount > 0)
-                    s += " · 池 " + poolCount + "/" + HostsManager.WebDomains.Length +
-                         (poolOldest > 0 ? "（最老 " + (int)poolOldest + "h）" : "");
-            }
-            catch { }
-            return s;
-        }
 
         /// <summary>数据对比：中位延迟 + 可达数，直接给结论，不写形容词。</summary>
-        string BuildSummaryLine()
-        {
-            if (_rows.Count == 0) return "";
-            int alive = 0;
-            List<int> vals = new List<int>();
-            foreach (Row r in _rows)
-            {
-                if (r.Pending) continue;
-                if (r.Alive && r.LatencyMs >= 0) { alive++; vals.Add(r.LatencyMs); }
-            }
-            if (vals.Count == 0) return _rows.Count + " 个域名 · 尚无可用延迟数据";
-            vals.Sort();
-            int median = vals[vals.Count / 2];
-            return _rows.Count + " 个域名 · 可达 " + alive + " · 中位 " + median + " ms · 最慢 " + vals[vals.Count - 1] + " ms";
-        }
 
         void DrawHeadRow(Graphics g, int w)
         {
             Rectangle dom, ip, lat, val;
-            Row.Columns(w, out dom, out ip, out lat, out val);
+            IpRow.Columns(w, out dom, out ip, out lat, out val);
             int y = 0;
             Ui.Text(g, "域名", new Rectangle(dom.X, y, dom.Width, Theme.S(28)), Theme.TextMute, UiRole.Caption);
             Ui.Text(g, "IP", new Rectangle(ip.X, y, ip.Width, Theme.S(28)), Theme.TextMute, UiRole.Caption);
@@ -315,7 +94,7 @@ namespace GhBooster
         {
             int y = Theme.S(28);
             int w = Math.Max(Theme.S(200), _list.ClientSize.Width - Theme.S(4));
-            foreach (Row r in _rows)
+            foreach (IpRow r in _rows)
             {
                 r.Left = 0; r.Top = y; r.Width = w;
                 y += r.Height;
@@ -403,7 +182,7 @@ namespace GhBooster
         {
             try
             {
-                foreach (Row r in _rows)
+                foreach (IpRow r in _rows)
                 {
                     if (!string.Equals(r.Domain, domain, StringComparison.OrdinalIgnoreCase)) continue;
                     r.Ip = ip;
@@ -481,13 +260,13 @@ namespace GhBooster
 
                 foreach (HostsManager.Entry e in list)
                 {
-                    Row row = null;
-                    foreach (Row r in _rows)
+                    IpRow row = null;
+                    foreach (IpRow r in _rows)
                         if (string.Equals(r.Domain, e.Domain, StringComparison.OrdinalIgnoreCase)) { row = r; break; }
 
                     if (row == null)
                     {
-                        row = new Row();
+                        row = new IpRow();
                         row.Domain = e.Domain;
                         _list.Controls.Add(row);
                         _rows.Add(row);
@@ -563,32 +342,32 @@ namespace GhBooster
 
         void BuildRows()
         {
-            List<Row> fresh = new List<Row>();
+            List<IpRow> fresh = new List<IpRow>();
             try
             {
                 if (_entries != null)
                 {
                     foreach (HostsManager.Entry e in _entries)
                     {
-                        Row r = new Row();
+                        IpRow r = new IpRow();
                         r.Domain = e.Domain;
                         r.Ip = e.Ip;
                         r.Pending = true;
                         fresh.Add(r);
                     }
                 }
-                foreach (Row r in _rows) { _list.Controls.Remove(r); r.Dispose(); }
+                foreach (IpRow r in _rows) { _list.Controls.Remove(r); r.Dispose(); }
                 _rows.Clear();
-                foreach (Row r in fresh) { _list.Controls.Add(r); _rows.Add(r); }
+                foreach (IpRow r in fresh) { _list.Controls.Add(r); _rows.Add(r); }
                 fresh.Clear();
                 LayoutRows();
             }
             catch (Exception ex)
             {
                 Util.Log("重建 IP 列表失败: " + ex.Message);
-                foreach (Row r in _rows) { try { _list.Controls.Remove(r); r.Dispose(); } catch { } }
+                foreach (IpRow r in _rows) { try { _list.Controls.Remove(r); r.Dispose(); } catch { } }
                 _rows.Clear();
-                foreach (Row r in fresh) { try { r.Dispose(); } catch { } }
+                foreach (IpRow r in fresh) { try { r.Dispose(); } catch { } }
                 _emptyText = "IP 列表刷新失败，请点右上角「刷新 IP」重试";
                 _list.Invalidate();
             }
