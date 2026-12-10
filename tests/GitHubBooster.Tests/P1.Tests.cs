@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Text;
@@ -219,8 +219,8 @@ namespace GhBooster.Tests
                 }
 
                 // 6) BlockLen 边界（反射）
-                System.Reflection.MethodInfo bl = typeof(DownloadEngine).GetMethod("BlockLen",
-                    System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
+                System.Reflection.MethodInfo bl = typeof(ChunkedDownloader).GetMethod("BlockLen", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
+                if (bl == null) bl = typeof(DownloadEngine).GetMethod("BlockLen", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
                 Check("BlockLen 方法存在", bl != null);
                 if (bl != null)
                 {
