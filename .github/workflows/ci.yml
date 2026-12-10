@@ -26,6 +26,15 @@ jobs:
           .\build.ps1
         # 编译产物：编译产物\GitHubBooster.exe
 
+      - name: Verify build output
+        shell: powershell
+        run: |
+          if (-not (Test-Path '编译产物\GitHubBooster.exe')) {
+            Write-Host '构建产物不存在，构建失败'
+            exit 1
+          }
+          Write-Host ('构建产物: ' + (Get-Item '编译产物\GitHubBooster.exe').Length + ' B')
+
       - name: P1 feature tests
         shell: powershell
         run: |
