@@ -405,8 +405,13 @@ namespace GhBooster.Tests
             string text = null;
             string srcDir = Environment.GetEnvironmentVariable("GHB_SRC_DIR");
             if (!string.IsNullOrEmpty(srcDir)) {
-                string direct = System.IO.Path.Combine(srcDir, "UI", "Pages", "PageAccel.cs");
-                if (System.IO.File.Exists(direct)) text = System.IO.File.ReadAllText(direct);
+                // PageAccel 已拆成多个 partial 文件（P3-6），合并断言
+                System.Text.StringBuilder sb = new System.Text.StringBuilder();
+                string pagesDir = System.IO.Path.Combine(srcDir, "UI", "Pages");
+                if (System.IO.Directory.Exists(pagesDir))
+                    foreach (string fp in System.IO.Directory.GetFiles(pagesDir, "PageAccel*.cs"))
+                        sb.AppendLine(System.IO.File.ReadAllText(fp));
+                if (sb.Length > 0) text = sb.ToString();
             }
             string p = System.IO.Directory.GetCurrentDirectory();
             for (int i = 0; i < 6 && text == null; i++)
