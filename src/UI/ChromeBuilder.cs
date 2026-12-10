@@ -135,8 +135,12 @@ namespace GhBooster
             {
                 // 左侧与侧栏同色，右侧内容区稍微提亮，形成一条不靠描边的分界
                 int sx = Theme.S(SideWidth);
+                Graphics g = e.Graphics;
                 using (SolidBrush b = new SolidBrush(Theme.Bg))
-                    e.Graphics.FillRectangle(b, sx, 0, cap.Width - sx, cap.Height);
+                    g.FillRectangle(b, sx, 0, cap.Width - sx, cap.Height);
+
+                // 窗口名回到标题栏（参考版就是一条灰字，不放图标，避免和下面品牌区重复）
+                Ui.Text(g, "GitHub 加速器", Theme.R(20, 0, SideWidth - 32, CaptionH), Theme.TextMute, UiRole.Small);
             };
             return cap;
         }

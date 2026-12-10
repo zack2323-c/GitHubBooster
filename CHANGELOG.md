@@ -32,7 +32,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/), versioning follo
   `CaptionButton`、`NavItem`、`Toggle`、`Segmented`、`ProgressBarX`、`DarkCheck`、
   `DarkMenuRenderer`；`Theme.cs` 重写为设计系统（栅格 / 调色 / 字体 / 图标 / 图表 / 控件）。
 - **窗口**：1120×720 设计尺寸、最小 1000×660；侧栏 236，品牌区/导航/状态块改为手工定位
-  （Dock 的层叠顺序不可靠）；窗口标题栏、Toast、对话框同步换肤。
+  （Dock 的层叠顺序不可靠）；标题栏左上角保留「GitHub 加速器」灰色小字（不重复放图标），
+  窗口标题栏、Toast、对话框同步换肤。
 - 原有 `Border/BorderSoft/Input/Green/Yellow/Red/TextFaint/FontName` 等旧名保留为兼容层，
   业务代码（下载 / IP / 代理 / hosts）未改逻辑。
 
