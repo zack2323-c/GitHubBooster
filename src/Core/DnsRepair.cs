@@ -52,8 +52,8 @@ namespace GhBooster
                 r.Adapter = ActiveAdapterName();
                 r.SystemIp = FirstIp(Resolve(Environment.MachineName, "github.com", null));
                 r.PublicIp = FirstIp(QueryWithPublicDns("github.com"));
-                r.SystemOk = IpProbe.TcpProbe(r.SystemIp, 443, 2500);
-                r.PublicOk = IpProbe.TcpProbe(r.PublicIp, 443, 2500);
+                r.SystemOk = IpProbeService.TcpAlive(r.SystemIp, 443, 2500);
+                r.PublicOk = IpProbeService.TcpAlive(r.PublicIp, 443, 2500);
                 r.Polluted = !r.SystemOk && r.PublicOk
                     && !string.IsNullOrEmpty(r.SystemIp) && r.SystemIp != r.PublicIp;
                 Util.Log("DNS 检查：系统=" + (r.SystemIp ?? "") + "(443 " + (r.SystemOk ? "通" : "不通") + ")"

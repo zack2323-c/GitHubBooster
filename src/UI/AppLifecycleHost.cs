@@ -28,7 +28,7 @@ namespace GhBooster
             if (!shouldRun || isRunning) return;
 
             Util.Log("看门狗：代理已停止但系统代理仍开着，自动还原（避免整机断网）");
-            MainForm.SetSystemProxy(false);
+            SystemProxyService.Set(false, AppSettings.DefaultProxyPort);
             _main.Settings.ProxyEnabled = false;
             SettingsService.Save(_main.Settings);
             if (_main.AccelPage != null) _main.AccelPage.OnProxyDied();

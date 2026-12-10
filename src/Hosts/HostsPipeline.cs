@@ -87,7 +87,7 @@ namespace GhBooster
                 foreach (HostsManager.Entry e in entries)
                 {
                     if (e == null || string.IsNullOrEmpty(e.Ip)) continue;
-                    if (IpProbe.TcpProbe(e.Ip, 443, 1500)) return true;
+                    if (IpProbeService.TcpAlive(e.Ip, 443, 1500)) return true;
                 }
                 return false;
             }

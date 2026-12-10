@@ -81,10 +81,10 @@ namespace GhBooster
             // 2) 环境变量 —— 只在 EnvProxyOwned 时还原
             try
             {
-                if (ProxyEnv.IsEnabled)
+                if (EnvProxyService.IsEnabled)
                 {
                     Util.Log("检测到本程序残留的代理环境变量（" + ProxyEnv.CurrentValue() + "），还原");
-                    ProxyEnv.Disable();
+                    EnvProxyService.Disable();
                 }
             }
             catch { }
@@ -279,9 +279,9 @@ namespace GhBooster
         {
             if (main == null) return;
             try { if (main.Proxy != null) main.Proxy.Stop(); } catch { }
-            try { MainForm.SetSystemProxy(false); } catch { }
+            try { SystemProxyService.Set(false, AppSettings.DefaultProxyPort); } catch { }
             try { main.Settings.SetSystemProxy = false; main.Settings.ProxyEnabled = false; } catch { }
-            try { if (ProxyEnv.IsEnabled) ProxyEnv.Disable(); } catch { }
+            try { if (EnvProxyService.IsEnabled) EnvProxyService.Disable(); } catch { }
             try { SettingsService.Save(main.Settings); } catch { }
             try { if (_poolTimer != null) _poolTimer.Stop(); } catch { }   // 代理关掉后不再定时刷池
         }

@@ -94,7 +94,7 @@ namespace GhBooster
                 r.Lines.Add(e.Ip + "  " + e.Host);
                 if (!ipOk.ContainsKey(e.Ip))
                 {
-                    bool ok = IpProbe.TcpProbe(e.Ip, 443, 2500);
+                    bool ok = IpProbeService.TcpAlive(e.Ip, 443, 2500);
                     ipOk[e.Ip] = ok;
                     if (!ok) r.DeadIps.Add(e.Ip);
                 }
@@ -132,7 +132,7 @@ namespace GhBooster
                     keep.Add(l);
                 }
                 string msg;
-                if (!HostsFile.WriteAtomic(keep, out msg)) { message = msg; return false; }
+                if (!HostsService.WriteAtomic(keep, out msg)) { message = msg; return false; }
                 message = "已清理 hosts 的 GitHub 条目（移除 " + removed + " 条，备份在程序数据目录 hosts.backup.txt）";
                 Util.Log("hosts 已清理：" + message);
                 return true;

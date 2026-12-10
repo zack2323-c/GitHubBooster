@@ -56,7 +56,7 @@ namespace GhBooster
             try
             {
                 int port = GetSystemProxyPort();
-                if (port > 0 && !IpProbe.TcpProbe("127.0.0.1", port, 400))
+                if (port > 0 && !IpProbeService.TcpAlive("127.0.0.1", port, 400))
                 {
                     EnvIssue e = new EnvIssue();
                     e.Kind = EnvIssueKind.SystemProxyDead;
@@ -70,10 +70,10 @@ namespace GhBooster
             // 3) 环境变量指向死端口
             try
             {
-                if (ProxyEnv.IsEnabled)
+                if (EnvProxyService.IsEnabled)
                 {
                     int port = ParsePort(ProxyEnv.CurrentValue());
-                    if (port > 0 && !IpProbe.TcpProbe("127.0.0.1", port, 400))
+                    if (port > 0 && !IpProbeService.TcpAlive("127.0.0.1", port, 400))
                     {
                         EnvIssue e = new EnvIssue();
                         e.Kind = EnvIssueKind.EnvProxyDead;
@@ -89,7 +89,7 @@ namespace GhBooster
             try
             {
                 int port = GetWinHttpPort();
-                if (port > 0 && !IpProbe.TcpProbe("127.0.0.1", port, 400))
+                if (port > 0 && !IpProbeService.TcpAlive("127.0.0.1", port, 400))
                 {
                     EnvIssue e = new EnvIssue();
                     e.Kind = EnvIssueKind.WinHttpDead;
@@ -127,7 +127,7 @@ namespace GhBooster
                             int deadPort = GetSystemProxyPort();
                             if (deadPort == ourPort || (st != null && st.ProxyOwned))
                             {
-                                MainForm.SetSystemProxy(false);
+                                SystemProxyService.Set(false, AppSettings.DefaultProxyPort);
                                 sb.AppendLine("✓ 系统代理：已还原（本程序残留）");
                             }
                             else if (allowFixForeignDeadProxy)
@@ -168,7 +168,7 @@ namespace GhBooster
                             AppSettings st2 = MainForm.CurrentSettings;
                             if (st2 != null && st2.EnvProxyOwned)
                             {
-                                ProxyEnv.Disable();
+                                EnvProxyService.Disable();
                                 sb.AppendLine("✓ 环境变量：已还原（本程序残留）");
                             }
                             else

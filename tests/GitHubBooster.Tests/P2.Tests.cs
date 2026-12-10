@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Net;
@@ -277,6 +277,16 @@ namespace GhBooster.Tests
             finally
             {
                 try { Directory.Delete(dataDir, true); } catch { }
+                // P2 复核修复：断言抛异常也要复位全局服务，避免污染后续用例
+                try { Clock.Reset(); } catch { }
+                try { HttpTransport.ResetToDefault(); } catch { }
+                try { SettingsService.ResetToDefault(); } catch { }
+                try { IpProbeService.ResetToDefault(); } catch { }
+                try { IpResolverService.ResetToDefault(); } catch { }
+                try { HostsService.ResetToDefault(); } catch { }
+                try { ElevationService.ResetToDefault(); } catch { }
+                try { SystemProxyService.ResetToDefault(); } catch { }
+                try { EnvProxyService.ResetToDefault(); } catch { }
             }
         }
     }

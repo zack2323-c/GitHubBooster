@@ -67,7 +67,7 @@ namespace GhBooster
         // ---------------------------------------------------------------- 读写
 
         /// <summary>当前 hosts 里有没有我们的块</summary>
-        public static bool IsApplied() { return HostsFile.IsApplied(); }
+        public static bool IsApplied() { return HostsService.IsApplied(); }
 
         // ---------------------------------------------------------------- 应用
         // ---------------------------------------------------------------- 状态汇报
@@ -471,7 +471,7 @@ namespace GhBooster
                 }
 
                 // ---------- 2. 原子写（临时文件 + 直接复制 + 无权限提示，统一由 HostsFile 实现）----------
-                if (!HostsFile.WriteAtomic(keep, out message))
+                if (!HostsService.WriteAtomic(keep, out message))
                 {
                     Util.Log("hosts 写入中止：" + message);
                     return false;

@@ -363,7 +363,7 @@ public void ApplyHostsNow(bool interactive, System.Threading.CancellationToken t
                 try
                 {
                     System.Net.Security.SslStream ssl =
-                        IpProbe.TlsHandshakeAsync(ip, domain, 4000).GetAwaiter().GetResult();
+                        IpProbeService.TlsHandshakeAsync(ip, domain, 4000).GetAwaiter().GetResult();
                     if (ssl != null)
                     {
                         okFlags[i] = true;
@@ -535,9 +535,9 @@ public void ApplyHostsNow(bool interactive, System.Threading.CancellationToken t
 
 public static bool TcpAliveWithRetryImpl(string ip, int timeoutMs)
 {
-    if (IpProbe.TcpAlive(ip, 443, timeoutMs)) return true;
+    if (IpProbeService.TcpAlive(ip, 443, timeoutMs)) return true;
     System.Threading.Thread.Sleep(300);
-    return IpProbe.TcpAlive(ip, 443, timeoutMs);
+    return IpProbeService.TcpAlive(ip, 443, timeoutMs);
 }
 
 public static void ValidateHostsMappingImpl(Dictionary<string, string> map)
@@ -553,7 +553,7 @@ public static void ValidateHostsMappingImpl(Dictionary<string, string> map)
         {
             try
             {
-                using (System.Net.Security.SslStream ssl = IpProbe.TlsHandshakeAsync(kv.Value, kv.Key, 4000).GetAwaiter().GetResult())
+                using (System.Net.Security.SslStream ssl = IpProbeService.TlsHandshakeAsync(kv.Value, kv.Key, 4000).GetAwaiter().GetResult())
                     ok = ssl != null && ssl.IsAuthenticated;
             }
             catch { ok = false; }

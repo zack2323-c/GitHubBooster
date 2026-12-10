@@ -81,7 +81,7 @@ namespace GhBooster
         /// <summary>整体界面缩放（窗口与全部控件同比例）</summary>
         public static float LayoutScale = 0.80f;
         /// <summary>字体缩放：与 LayoutScale 解耦，保证字号在栅格上不掉到 8px 以下</summary>
-        public static float TextScale = 1.00f;
+        public static float TextScale = 1.10f;
 
         public static string FontPath = "";
 
@@ -123,21 +123,24 @@ namespace GhBooster
             return f;
         }
 
+        // 说明：GDI+ 会按屏幕 DPI 再放一次字号，所以这里只补 LayoutScale，
+        // 字号才能和 Theme.S() 的布局同比例，4px 栅格才对得上。
+
         /// <summary>设计磅值 → 设备像素字体（界面字）</summary>
         public static Font F(float size, FontStyle style)
         {
-            return Make(FaceCjk, size * 4f / 3f * TextScale, style);
+            return Make(FaceCjk, size * 4f / 3f * TextScale * LayoutScale, style);
         }
         public static Font F(float size, FontStyle style, float scale)
         {
-            return Make(FaceCjk, size * 4f / 3f * scale, style);
+            return Make(FaceCjk, size * 4f / 3f * scale * LayoutScale, style);
         }
         public static Font F(float size) { return F(size, FontStyle.Regular); }
 
         /// <summary>等宽字体（数字 / 路径 / 日志）</summary>
         public static Font M(float size, FontStyle style)
         {
-            return Make(FaceMono, size * 4f / 3f * TextScale, style);
+            return Make(FaceMono, size * 4f / 3f * TextScale * LayoutScale, style);
         }
         public static Font M(float size) { return M(size, FontStyle.Regular); }
 
@@ -145,7 +148,7 @@ namespace GhBooster
         public static Font T(string text, float size, FontStyle style)
         {
             string face = HasCjk(text) ? FaceCjk : FaceLatin;
-            return Make(face, size * 4f / 3f * TextScale, style);
+            return Make(face, size * 4f / 3f * TextScale * LayoutScale, style);
         }
 
         public static bool HasCjk(string s)

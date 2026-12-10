@@ -210,19 +210,19 @@ namespace GhBooster
         }
         public void SetSystemProxyOn()
         {
-            try { if (MainForm.Instance != null) MainForm.SetSystemProxy(true, MainForm.CurrentSettings.ProxyPort); } catch { }
+            try { if (MainForm.Instance != null) SystemProxyService.Set(true, MainForm.CurrentSettings.ProxyPort); } catch { }
         }
         public void SetSystemProxyOff()
         {
-            try { MainForm.SetSystemProxy(false); } catch { }
+            try { SystemProxyService.Set(false, AppSettings.DefaultProxyPort); } catch { }
         }
         public void EnvOn()
         {
-            try { if (MainForm.Instance != null) ProxyEnv.Enable(MainForm.CurrentSettings.ProxyPort); } catch { }
+            try { if (MainForm.Instance != null) EnvProxyService.Enable(MainForm.CurrentSettings.ProxyPort); } catch { }
         }
         public void EnvOff()
         {
-            try { ProxyEnv.Disable(); } catch { }
+            try { EnvProxyService.Disable(); } catch { }
         }
         public void SaveSettings()
         {
