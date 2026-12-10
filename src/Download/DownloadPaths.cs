@@ -1,6 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Net;
+using System.Net.Http;
+using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Text;
 
@@ -130,5 +133,30 @@ namespace GhBooster
             return path;
         }
 
+        public static HttpRequestMessage BuildGetRequest(string url, long rangeStart, long rangeEnd)
+        {
+            HttpRequestMessage req = new HttpRequestMessage(HttpMethod.Get, url);
+            req.Headers.TryAddWithoutValidation("Accept-Encoding", "identity");
+            if (rangeStart >= 0)
+                req.Headers.Range = rangeEnd >= 0
+                    ? new RangeHeaderValue(rangeStart, rangeEnd)
+                    : new RangeHeaderValue(rangeStart, null);
+            return req;
+        }
+        public static void EnsureSuccess(HttpResponseMessage resp, string source)
+        {
+            if (resp.IsSuccessStatusCode) return;
+            int code = (int)resp.StatusCode;
+            string hint = DownloadFeedback.HttpHint(code);
+            Util.Log("下载：" + source + " 返回 HTTP " + code + " " + resp.ReasonPhrase);
+            throw new HttpRequestException("HTTP " + code + (string.IsNullOrEmpty(hint) ? "" : "：" + hint));
+        }
+        public static long PickChunkSize(long total)
+        {
+            if (total < 8L * 1024 * 1024) return 256 * 1024;
+            if (total < 64L * 1024 * 1024) return 512 * 1024;
+            if (total < 512L * 1024 * 1024) return 1024 * 1024;
+            return 2L * 1024 * 1024;
+        }
     }
 }
