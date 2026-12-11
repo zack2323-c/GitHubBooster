@@ -1,8 +1,9 @@
 name: CI
 
 # P5：PR 必过门禁。
-# 本机没有 .NET SDK，构建用 build.ps1（csc），测试用 csc 编译的轻量 runner；
-# 因此这里跑的是同一套 build.ps1 + tests，而不是 dotnet test。
+# 注意：仓库根本身就是源码子项目（src/ assets/ tests/ 都在根下），
+# 没有 build\ 目录——build.ps1 在仓库外的「GitHub Booster Project\build\」里。
+# 所以 CI 不再调用 build.ps1，而是用同样的参数直接调框架 csc。
 on:
   push:
     branches: [ main, master ]
@@ -15,25 +16,57 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 30
 
+    env:
+      # 产物目录刻意用 ASCII 名：runner 的 ANSI 代码页是 1252，
+      # csc 从命令行收到「编译产物」这类中文参数会被静默破坏。
+      OUT_DIR: build-out
+
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Build (build.ps1)
+      - name: Build (csc)
         shell: powershell
         run: |
-          cd build
-          .\build.ps1
-        # 编译产物：编译产物\GitHubBooster.exe
+          New-Item -ItemType Directory -Force -Path $env:OUT_DIR | Out-Null
+
+          $srcs = @(Get-ChildItem src -Recurse -Filter *.cs | ForEach-Object { $_.FullName })
+          if ($srcs.Count -eq 0) { Write-Host 'src 下没有 .cs，构建中止'; exit 1 }
+
+          # 内嵌资源逻辑名必须与 build.ps1 / csproj 保持一致
+          $res = @()
+          foreach ($n in 'app','tray_on','tray_off','settings') {
+            $p = Join-Path 'assets' ($n + '.png')
+            if (Test-Path $p) {
+              $res += ('-resource:' + (Resolve-Path $p).Path + ',GhBooster.' + $n + '.png')
+            }
+          }
+
+          $csc = 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+          if (-not (Test-Path $csc)) { Write-Host "缺少 csc: $csc"; exit 1 }
+
+          $cargs = @(
+            '-nologo', '-target:winexe', '-codepage:65001', '-optimize+',
+            ('-win32icon:' + (Resolve-Path 'assets\app.ico').Path),
+            ('-out:' + (Join-Path $env:OUT_DIR 'GitHubBooster.exe')),
+            '-r:System.dll', '-r:System.Core.dll', '-r:System.Windows.Forms.dll',
+            '-r:System.Drawing.dll', '-r:System.Net.Http.dll', '-r:System.Web.Extensions.dll'
+          ) + $res + $srcs
+
+          Write-Host ('compiling ' + $srcs.Count + ' source files ...')
+          & $csc @cargs
+          if ($LASTEXITCODE -ne 0) { Write-Host "csc 失败，exit $LASTEXITCODE"; exit 1 }
 
       - name: Verify build output
         shell: powershell
         run: |
-          if (-not (Test-Path '编译产物\GitHubBooster.exe')) {
+          $exe = Join-Path $env:OUT_DIR 'GitHubBooster.exe'
+          if (-not (Test-Path $exe)) {
             Write-Host '构建产物不存在，构建失败'
             exit 1
           }
-          Write-Host ('构建产物: ' + (Get-Item '编译产物\GitHubBooster.exe').Length + ' B')
+          $item = Get-Item $exe
+          Write-Host ('构建产物: ' + $item.Length + ' B  版本 ' + $item.VersionInfo.FileVersion)
 
       - name: P1 feature tests
         shell: powershell
@@ -55,11 +88,4 @@ jobs:
           & $exe
           if ($LASTEXITCODE -ne 0) { exit 1 }
 
-      - name: Upload test artifacts
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: build-output
-          path: |
-            编译产物/GitHubBooster.exe
-          if-no-files-found: ignore
+      # 刻意不设 upload-artifact：构建产物只在本 job 内做验证，不对外留存。
