@@ -118,7 +118,7 @@ GitHubBooster/
 | TCP 443 | `Test-NetConnection github.com -Port 443` | 失败才是「连不上」的硬证据；ping 超时不算 |
 | 多 IP | `Test-NetConnection 20.6.7.17 -Port 443` | 多个 GitHub IP 都失败，排除单节点 |
 | 境外对照 | `Test-NetConnection 1.1.1.1 -Port 443`、`Test-NetConnection www.microsoft.com -Port 443` | 如果它们也失败，才是「境外链路整体受限」；只有 GitHub 失败，更像 GitHub 特定 IP/SNI 被拦 |
-| 本机对照 | 换手机热点 / 换另一台设备 | 热点能通=原网络出口问题；另一台也失败=网络问题；只有本机失败=本机防火墙/安全软件/代理策略 |
+| 本地对照 | 换手机热点 / 换另一台设备 | 热点能通=原网络出口问题；另一台也失败=网络问题；只有本机失败=本机防火墙/安全软件/代理策略 |
 | 路径 | `tracert -d -h 15 20.205.243.166` | 看在哪一跳断；ICMP 可能被拦，仅作参考 |
 | TLS/HTTP | `curl.exe -v --connect-timeout 5 https://github.com` | 区分 TCP connect 失败还是 TLS 失败 |
 
