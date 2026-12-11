@@ -12,6 +12,8 @@ namespace GhBooster
         Panel _card;
         Panel _info;
         FlatButton _logBtn, _dataBtn, _elevateBtn;
+        /// <summary>是否显示「以管理员重启」：布局按它算，不能读 Visible（父容器未显示时 Visible 恒为 false）</summary>
+        bool _showElevate;
 
         public static readonly string Version =
             typeof(PageAbout).Assembly.GetName().Version.ToString(3);
@@ -59,7 +61,8 @@ namespace GhBooster
             _elevateBtn = new FlatButton();
             _elevateBtn.Text = "以管理员重启";
             _elevateBtn.Ghost = true;
-            _elevateBtn.Visible = !ElevationService.IsAdmin();
+            _showElevate = !ElevationService.IsAdmin();
+            _elevateBtn.Visible = _showElevate;
             _elevateBtn.Click += delegate { RestartAsAdmin(); };
             _info.Controls.Add(_elevateBtn);
 
@@ -113,13 +116,21 @@ namespace GhBooster
 
             int right = cw - Theme.S(Theme.CardPad);
             int by = Theme.S(16);
-            // 文字按钮按字宽给宽，彼此只隔 8 栅格，视觉上间距一致
-            _elevateBtn.Width = GhostW(_elevateBtn.Text); _elevateBtn.Height = Theme.S(30);
-            _elevateBtn.Location = new Point(right - _elevateBtn.Width, by);
-            _dataBtn.Width = GhostW(_dataBtn.Text); _dataBtn.Height = Theme.S(30);
-            _dataBtn.Location = new Point(_elevateBtn.Left - Theme.S(Theme.Tight) - _dataBtn.Width, by);
-            _logBtn.Width = GhostW(_logBtn.Text); _logBtn.Height = Theme.S(30);
-            _logBtn.Location = new Point(_dataBtn.Left - Theme.S(Theme.Tight) - _logBtn.Width, by);
+            // 视觉顺序（左 → 右）：以管理员重启 · 打开日志 · 数据目录
+            // 从右端反向排：最后一枚贴齐卡片内边距，其余按 8 栅格往左串；
+            // 标题行右对齐只看得到的那几枚，隐藏的提权按钮不占位、不留空洞。
+            FlatButton[] row = _showElevate
+                ? new[] { _elevateBtn, _logBtn, _dataBtn }
+                : new[] { _logBtn, _dataBtn };
+            int x = right;
+            for (int i = row.Length - 1; i >= 0; i--)
+            {
+                FlatButton b = row[i];
+                b.Width = GhostW(b.Text);
+                b.Height = Theme.S(30);
+                b.Location = new Point(x - b.Width, by);
+                x = b.Left - Theme.S(Theme.Tight);
+            }
         }
 
         static int GhostW(string s)
