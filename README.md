@@ -56,7 +56,7 @@ GitHubBooster/
 | **Web acceleration**   | 两种加速方式，互斥：**IP 直连**（hosts 写入最快 IP，浏览器直连）与 **系统代理**（127.0.0.1 本地 CONNECT 代理，DoH 解析 + TCP 测速优选 IP，失败自动换 IP） |
 | **IP 优选**              | 自动 / 手动测速 GitHub 各域名候选 IP，写入 hosts 前后都可见延迟；非管理员启动会自动改用系统代理并提示                                             |
 | **Mirror center**      | 设置页统一管理下载镜像与 Git 镜像（添加 / 编辑 / 启用 / 测速 / 自动优选），测速结果显示每行延迟                                                  |
-| **Portable mode**      | exe 同目录存在 `portable.txt` 或 `data/` 时，配置和日志写在程序目录，不碰 `%APPDATA%`                                           |
+| **Portable mode**      | exe 同目录存在 `portable.txt` 或 `data/` 时，配置和日志写在程序目录                                         |
 
 ### 加速方式与状态
 
