@@ -1,4 +1,4 @@
-# P1 特征测试一键运行（全量源码编译，含 DownloadEngine 的 Sidecar/chunk 测试）
+﻿# P1 特征测试一键运行（全量源码编译，含 DownloadEngine 的 Sidecar/chunk 测试）
 # 用法：powershell -NoProfile -ExecutionPolicy Bypass -File .\RunP1Tests.ps1
 $ErrorActionPreference = 'Stop'
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path

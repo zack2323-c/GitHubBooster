@@ -1,4 +1,4 @@
-# 便携副本冒烟（无管理员权限，不写真实 hosts）
+﻿# 便携副本冒烟（无管理员权限，不写真实 hosts）
 # 用法：powershell -NoProfile -ExecutionPolicy Bypass -File RunPortableSmoke.ps1 [-ProxyPort 8999]
 param([int]$ProxyPort = 8999)
 
