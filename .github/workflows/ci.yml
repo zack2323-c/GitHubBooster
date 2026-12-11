@@ -77,6 +77,8 @@ jobs:
       - name: P4 integration tests (FakeMirrorServer)
         shell: powershell
         run: |
+          # P4 里有一组源码级断言（P4-42..46）靠这个变量定位 src，缺了就必挂
+          $env:GHB_SRC_DIR = (Resolve-Path 'src').Path
           $csc = 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe'
           $exe = Join-Path $env:TEMP 'P4.Tests.exe'
           $srcs = Get-ChildItem src -Recurse -Filter *.cs | ForEach-Object { $_.FullName }
