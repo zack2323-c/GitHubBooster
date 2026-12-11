@@ -326,7 +326,7 @@ public void ApplyHostsNow(bool interactive, System.Threading.CancellationToken t
         // 写入前二次验证（两级）：
         //
         //   ① TCP 快速筛（2.5 秒，失败重试一次）：不通的直接剔除
-        //   ② TLS 握手验证（4 秒）：这一步是关键
+        //   ② TLS 握手验证（4 秒，失败重试一次）：这一步是关键
         //
         // 只做 ① 是不够的。用户实测遇到过：
         //   hosts 选了 140.82.116.3 —— TCP 214ms 能连、但 TLS 校验 FAIL、
@@ -335,9 +335,9 @@ public void ApplyHostsNow(bool interactive, System.Threading.CancellationToken t
         // 原因就是复检只看 TCP 通不通，一个"能连但握手不稳"的节点也能通过。
         // 这里补上 TLS 握手：证书不匹配或握手失败的，一律不写进 hosts。
         //
-        // 复检必须并行：串行跑 6 个域名 × 每个最多 4 秒 = 最坏 24 秒，
+        // 复检必须并行：串行跑 6 个域名 × 每个最多 8 秒（TLS 失败重试一次）= 最坏 48 秒，
         // 用户看到的就是"正在测速并写入 hosts…"卡半天。
-        // 并行后总耗时 ≈ 最慢的那一个（4 秒封顶）。
+        // 并行后总耗时 ≈ 最慢的那一个（8 秒封顶）。
         if (best.Count > 0)
         {
             List<string> keys = new List<string>(best.Keys);
@@ -359,19 +359,20 @@ public void ApplyHostsNow(bool interactive, System.Threading.CancellationToken t
                     return;
                 }
 
-                // ② TLS 握手验证
+                // ② TLS 握手验证（失败重试一次）
+                // 瞬时抖动会让一次握手失败；若直接剔除，域名会回落到公网 DNS，
+                // 而公网 DNS 给的 IP 可能更差（实测 TLS FAIL / D 级）。
                 try
                 {
-                    System.Net.Security.SslStream ssl =
-                        IpProbeService.TlsHandshakeAsync(ip, domain, 4000).GetAwaiter().GetResult();
+                    System.Net.Security.SslStream ssl = TlsHandshakeWithRetryImpl(ip, domain, 4000);
                     if (ssl != null)
                     {
                         okFlags[i] = true;
                         try { ssl.Dispose(); } catch { }
                     }
-                    else reasons[i] = "TLS 握手失败";
+                    else reasons[i] = "TLS 握手失败（重试后仍失败）";
                 }
-                catch { reasons[i] = "TLS 异常"; }
+                catch { reasons[i] = "TLS 异常（重试后仍失败）"; }
             });
 
             for (int i = 0; i < keys.Count; i++)
@@ -540,6 +541,31 @@ public static bool TcpAliveWithRetryImpl(string ip, int timeoutMs)
     return IpProbeService.TcpAlive(ip, 443, timeoutMs);
 }
 
+/// <summary>
+/// TLS 复检也重试一次：瞬时抖动会让一次握手失败，直接剔除域名会让浏览器
+/// 回落到公网 DNS，而公网 DNS 给的 IP 可能更差（实测 TLS FAIL / D 级）。
+/// </summary>
+public static System.Net.Security.SslStream TlsHandshakeWithRetryImpl(string ip, string domain, int timeoutMs)
+{
+    for (int attempt = 0; attempt < 2; attempt++)
+    {
+        try
+        {
+            System.Net.Security.SslStream ssl =
+                IpProbeService.TlsHandshakeAsync(ip, domain, timeoutMs).GetAwaiter().GetResult();
+            if (ssl != null && ssl.IsAuthenticated) return ssl;
+            if (ssl != null) { try { ssl.Dispose(); } catch { } }
+        }
+        catch { }
+        if (attempt == 0)
+        {
+            Util.Log("TLS 复检首次失败，重试：" + domain + " → " + ip);
+            System.Threading.Thread.Sleep(300);
+        }
+    }
+    return null;
+}
+
 public static void ValidateHostsMappingImpl(Dictionary<string, string> map)
 {
     if (map == null || map.Count == 0) return;
@@ -553,7 +579,7 @@ public static void ValidateHostsMappingImpl(Dictionary<string, string> map)
         {
             try
             {
-                using (System.Net.Security.SslStream ssl = IpProbeService.TlsHandshakeAsync(kv.Value, kv.Key, 4000).GetAwaiter().GetResult())
+                using (System.Net.Security.SslStream ssl = TlsHandshakeWithRetryImpl(kv.Value, kv.Key, 4000))
                     ok = ssl != null && ssl.IsAuthenticated;
             }
             catch { ok = false; }

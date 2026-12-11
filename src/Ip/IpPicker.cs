@@ -51,7 +51,8 @@ namespace GhBooster
                 "140.82.114.3",
                 "140.82.116.3" } },
             { "api.github.com", new[] {
-                "20.205.243.168", "20.200.245.245", "140.82.112.6", "140.82.113.6", "20.27.177.114" } },
+                // 20.27.177.114 属于 codeload 层：api 的 SNI 打到它会返回 400（通配证书拦不住），已移除
+                "20.205.243.168", "20.200.245.245", "140.82.112.6", "140.82.113.6" } },
             { "codeload.github.com", new[] { "20.205.243.165" } },
             { "gist.github.com", new[] { "20.205.243.166" } },
             { "github.githubassets.com", new[] { "185.199.108.215", "185.199.109.215", "185.199.110.215", "185.199.111.215" } },
@@ -63,7 +64,8 @@ namespace GhBooster
         static readonly object Lock = new object();
 
         // 冷启动预热：上次验证过的 IP 落盘，重启后 5 分钟内直接可用，不必再等全量测速
-        static readonly string CacheFile = System.IO.Path.Combine(Util.DataDir, "ip_cache.txt");
+        // v2：探测开始校验 HTTP 状态码，旧缓存（可能含 400 误判的 IP）作废
+        static readonly string CacheFile = System.IO.Path.Combine(Util.DataDir, "ip_cache_v2.txt");
         static IpPicker() { LoadCache(); }
 
         static void LoadCache()
@@ -447,6 +449,11 @@ namespace GhBooster
                     // 读到 64KB 或超时；timeoutMs 是总预算
                     byte[] buf = new byte[16384];
                     int got = 0;
+                    // 【修复】解析 HTTP 状态码：codeload 节点用 api 的 SNI 会返回 400，
+                    // 但连接/TLS/字节数都正常，只统计字节数会把它误判为“可用且很快”。
+                    int statusCode = 0;
+                    bool headerParsed = false;
+                    System.Text.StringBuilder headBuf = new System.Text.StringBuilder();
                     System.Threading.CancellationTokenSource rcts = new System.Threading.CancellationTokenSource();
                     Task readTask = Task.Run(async delegate
                     {
@@ -454,6 +461,18 @@ namespace GhBooster
                         {
                             int n = await ssl.ReadAsync(buf, 0, buf.Length, rcts.Token).ConfigureAwait(false);
                             if (n <= 0) break;
+                            if (!headerParsed)
+                            {
+                                headBuf.Append(Encoding.ASCII.GetString(buf, 0, Math.Min(n, 1024)));
+                                string hs = headBuf.ToString();
+                                int hend = hs.IndexOf("\r\n\r\n");
+                                if (hend > 0)
+                                {
+                                    headerParsed = true;
+                                    int sp = hs.IndexOf(' ');
+                                    if (sp > 0 && hs.Length >= sp + 4 && int.TryParse(hs.Substring(sp + 1, 3), out statusCode)) { }
+                                }
+                            }
                             got += n;
                         }
                     });
@@ -466,6 +485,12 @@ namespace GhBooster
                     // 一个字节都没下来 -> 不可用；只下来很少（<8KB）说明带宽极差，也判失败
                     if (got <= 0) return new KeyValuePair<string, int>(ip, -1);
                     if (rdone != readTask && got < 8192) return new KeyValuePair<string, int>(ip, -1);
+                    // HTTP 层错误（400/403/404/5xx）：说明这个 IP 与域名的层级不匹配
+                    if (statusCode >= 400)
+                    {
+                        Util.Log("探测淘汰 {0}（IP {1}）：HTTP {2}，层级不匹配", host, ip, statusCode);
+                        return new KeyValuePair<string, int>(ip, -1);
+                    }
 
                     return new KeyValuePair<string, int>(ip, (int)sw.ElapsedMilliseconds);
                 }
