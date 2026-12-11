@@ -97,7 +97,7 @@ GitHubBooster/
 | 场景 | 做法 |
 | --- | --- |
 | 直接运行 | 双击 `GitHubBooster.exe`。普通模式的配置/日志在 `%APPDATA%\GitHubBooster`（`settings.json`、`log.txt`）；若 exe 同目录已有 `data` 目录，则按便携模式处理 |
-| 便携运行 | 在 exe 同目录放一个空的 `portable.txt`，或建一个 `data` 目录；配置/日志写到 `exe\data`，不碰 `%APPDATA%` |
+| 便携运行 | 在 exe 同目录放一个空的 `portable.txt`，或建一个 `data` 目录；配置/日志写到 `exe\data` |
 | 便携包 | 解压 `GitHubBooster-Portable.zip`，双击根目录的 `GitHubBooster.exe`；包内已带 `MinGit\cmd\git.exe`（打包时若缺 `vendor\mingit`，则回退系统 git） |
 | 需要 IP 直连 | 以管理员身份运行（否则无法写 hosts，会自动改用系统代理） |
 
