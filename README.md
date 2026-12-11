@@ -13,7 +13,7 @@
 
 ## 仓库内容
 
-本目录（`GitHubBooster/`）是完整的源码仓库；运行和编译只需要 `src/`、`assets/`、`GitHubBooster.csproj`（或已编译的 exe），`docs/`、`tests/`、`.github/`、`pki/` 是开发/发布资料，不参与运行。`bin/`、`obj/` 是构建产物，已被 `.gitignore` 忽略。
+本目录（`GitHubBooster/`）是完整的源码仓库；运行和编译只需要 `src/`、`assets/`、`GitHubBooster.csproj`（或已编译的 exe），`docs/`、`tests/`、`.github/` 是开发/发布资料，不参与运行。已被 `.gitignore` 忽略。
 
 
 
