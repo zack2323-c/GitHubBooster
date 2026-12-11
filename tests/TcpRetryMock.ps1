@@ -1,4 +1,4 @@
-# T12 瞬时慢连 mock：延迟 DelayMs 后才开始监听（模拟「首次连接失败、随后恢复」）。
+﻿# T12 瞬时慢连 mock：延迟 DelayMs 后才开始监听（模拟「首次连接失败、随后恢复」）。
 # 监听持续 HoldMs，期间接受任意连接（不主动关闭），便于测试程序第二次连接成功。
 # 用法：powershell -NoProfile -ExecutionPolicy Bypass -File .\TcpRetryMock.ps1 -Port 18443 -DelayMs 3000 -HoldMs 6000
 param([int]$Port = 18443, [int]$DelayMs = 3000, [int]$HoldMs = 6000)
