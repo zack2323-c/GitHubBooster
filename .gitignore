@@ -4,6 +4,7 @@
 *.dll
 bin/
 obj/
+build-out/
 
 # 本地 PKI 私钥：绝不能进版本库
 pki/out/
