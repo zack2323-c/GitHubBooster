@@ -112,7 +112,8 @@ namespace GhBooster
 
             _timer = new System.Windows.Forms.Timer();
             _timer.Interval = 300;
-            _timer.Tick += delegate { RefreshItems(); };
+            // 【小优化】页面不可见时不必每 300ms 刷新全部任务行
+            _timer.Tick += delegate { if (!Visible) return; RefreshItems(); };
             _timer.Start();
 
             _dirBox.Text = _main.Settings.SaveDir;

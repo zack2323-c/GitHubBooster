@@ -45,7 +45,9 @@ namespace GhBooster
             foreach (Candidate c in cands) tasks.Add(ProbeAsync(c.Url, c.IsMirror, ct));
             Task all = Task.WhenAll(tasks);
 
-            await Task.WhenAny(all, Task.Delay(2500, ct)).ConfigureAwait(false);
+            // 【小优化】用调用方传的 firstWaitMs，而不是写死 2500
+            int firstWait = firstWaitMs > 0 ? firstWaitMs : 2500;
+            await Task.WhenAny(all, Task.Delay(firstWait, ct)).ConfigureAwait(false);
             int okCount = CountOk(tasks);
             if (okCount >= 3)
                 await Task.WhenAny(all, Task.Delay(500, ct)).ConfigureAwait(false);
@@ -53,7 +55,7 @@ namespace GhBooster
                 await Task.WhenAny(all, Task.Delay(1200, ct)).ConfigureAwait(false);
             else
             {
-                int remain = hardMs - 2500;
+                int remain = hardMs - firstWait;
                 if (remain > 0) await Task.WhenAny(all, Task.Delay(remain, ct)).ConfigureAwait(false);
             }
 

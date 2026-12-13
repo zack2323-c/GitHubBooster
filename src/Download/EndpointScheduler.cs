@@ -25,7 +25,8 @@ namespace GhBooster
             // 【小问题】用有符号差值比较冷却时间，避免 Environment.TickCount 49.7 天回绕后
             // 「now >= CooldownUntil」长时间为假、端点永远不可用。
             if (unchecked((int)(now - CooldownUntil)) < 0) return false;
-            return Active < MaxConcurrency;
+            // 【小优化】MaxConcurrency 为 0 时按 1 算（否则端点永远不可用）
+            return Active < Math.Max(1, MaxConcurrency);
         }
     }
 

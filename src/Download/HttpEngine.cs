@@ -25,6 +25,8 @@ namespace GhBooster
     public static class HttpEngine
     {
         static HttpClient _client;
+        /// <summary>探测专用 client（复用连接池，避免每条线路都新建一次 TLS 握手）。</summary>
+        static HttpClient _probeClient;
         /// <summary>全局下载用 HttpClient（T-6：可通过 Reset() 重建以清空连接池）</summary>
         public static HttpClient Client { get { return _client; } }
         /// <summary>
@@ -41,7 +43,16 @@ namespace GhBooster
             {
                 HttpClient old = _client;
                 _client = CreateClient(60);
+                HttpClient oldProbe = _probeClient;
+                _probeClient = CreateClient(30);
                 Util.Log("已重建 HTTP 客户端（连接池已清空）");
+                if (oldProbe != null)
+                {
+                    Task.Delay(TimeSpan.FromSeconds(60)).ContinueWith(delegate
+                    {
+                        try { oldProbe.Dispose(); } catch { }
+                    });
+                }
 
                 if (old != null)
                 {
@@ -90,6 +101,7 @@ namespace GhBooster
             try { ServicePointManager.DnsRefreshTimeout = 30000; } catch { }
 
             _client = CreateClient(60);
+            _probeClient = CreateClient(30);
         }
 
         public const string UserAgent =
@@ -107,7 +119,8 @@ namespace GhBooster
             DateTime t0 = DateTime.UtcNow;
             try
             {
-                using (HttpClient c = NewClient(timeoutSec))
+                // 【小优化】复用探测 client：一个任务 13 条线路，原来每条都 NewClient 一次
+                HttpClient c = _probeClient ?? NewClient(timeoutSec);
                 using (HttpRequestMessage req = new HttpRequestMessage(HttpMethod.Get, url))
                 {
                     req.Headers.Range = new RangeHeaderValue(0, 0);

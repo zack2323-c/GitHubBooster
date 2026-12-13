@@ -36,6 +36,7 @@ namespace GhBooster
             return cands;
         }
 
+        /// <summary>兼容层（P4 测试还在用）；生产一律走 BuildEndpointsEx。</summary>
         public static void BuildEndpoints(List<Candidate> cands, ProbeResult[] probes, List<Endpoint> eps, out long total, out string dispName)
         {
             string note;

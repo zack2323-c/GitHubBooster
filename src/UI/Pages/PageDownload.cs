@@ -41,6 +41,7 @@ namespace GhBooster
         Panel _list;
         DropZone _empty;
         System.Windows.Forms.Timer _timer;
+        ContextMenuStrip _connMenu;   // 【小优化】并发菜单复用，不再每次 new
         int _listOffset;
         int _listContentH;
         readonly List<DownloadItemView> _items = new List<DownloadItemView>();
@@ -177,28 +178,32 @@ namespace GhBooster
                 _main.Toast("IP 加速只走单路直连，并发固定为 1");
                 return;
             }
-            ContextMenuStrip m = new ContextMenuStrip();
-            m.Renderer = new DarkMenuRenderer();
-            m.BackColor = Theme.Card;
-            m.ForeColor = Theme.Text;
-            m.ShowImageMargin = false;
-            m.Font = Theme.F(10f);
-            foreach (int n in new[] { 4, 5, 8, 12, 16, 24, 32, 48, 64 })
+            // 【小优化】菜单只建一次：原来每次点开都 new 一个且从不 Dispose，反复点会漏句柄
+            if (_connMenu == null)
             {
-                int v = n;
-                ToolStripMenuItem it = new ToolStripMenuItem(n + " 路" + (n == 5 ? "（默认）" : ""));
-                it.ForeColor = Theme.Text;
-                it.Click += delegate
-                {
-                    _main.Settings.Connections = v;
-                    SettingsService.Save(_main.Settings);
-                    RefreshModeButtons();
-                    RefreshModeHint(_main.Settings.DownloadLineMode);
-                    _main.Toast("并发分片数已设为 " + v);
-                };
-                m.Items.Add(it);
+                _connMenu = new ContextMenuStrip();
+                _connMenu.Renderer = new DarkMenuRenderer();
+                _connMenu.BackColor = Theme.Card;
+                _connMenu.ForeColor = Theme.Text;
+                _connMenu.ShowImageMargin = false;
+                _connMenu.Font = Theme.F(10f);
+                foreach (int n in new[] { 4, 5, 8, 12, 16, 24, 32, 48, 64 })
+            {
+                    int v = n;
+                    ToolStripMenuItem it = new ToolStripMenuItem(n + " 路" + (n == 5 ? "（默认）" : ""));
+                    it.ForeColor = Theme.Text;
+                    it.Click += delegate
+                    {
+                        _main.Settings.Connections = v;
+                        SettingsService.Save(_main.Settings);
+                        RefreshModeButtons();
+                        RefreshModeHint(_main.Settings.DownloadLineMode);
+                        _main.Toast("并发分片数已设为 " + v);
+                    };
+                    _connMenu.Items.Add(it);
+                }
             }
-            m.Show(_btnConn, new Point(0, _btnConn.Height + Theme.S(4)));
+            _connMenu.Show(_btnConn, new Point(0, _btnConn.Height + Theme.S(4)));
         }
 
         public void StartDownload()

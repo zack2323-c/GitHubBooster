@@ -67,7 +67,6 @@ namespace GhBooster
             object eplock = new object();
             int finishedCount = 0;
             int workers = Math.Max(1, Math.Min(conns, blockCount));
-            Random rnd = new Random();
 
             // 采样线程
             CancellationTokenSource samplerCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -91,7 +90,16 @@ namespace GhBooster
             });
 
             EndpointScheduler sched = new EndpointScheduler(eps);
-            Func<int, Endpoint> pick = delegate (int prefer) { return sched.Pick(); };
+            // 【小优化】prefer 之前被完全忽略（死参数）：先试本块首选的端点，不可用再交给调度器
+            Func<int, Endpoint> pick = delegate (int prefer)
+            {
+                if (prefer >= 0 && prefer < eps.Count)
+                {
+                    Endpoint pe = eps[prefer];
+                    if (pe.Available(Environment.TickCount)) return pe;
+                }
+                return sched.Pick();
+            };
 
             Task[] tasks = new Task[workers];
             for (int w = 0; w < workers; w++)
@@ -408,12 +416,6 @@ namespace GhBooster
                 SidecarStore.Save(path, sc);
             }
             catch { }
-        }
-
-        static void WriteSidecar(string path, Sidecar sc)
-        {
-            // P3：.ghdl 写入统一走 SidecarStore（文件实现：加锁 + 唯一临时名 + 原子替换）
-            SidecarStore.Save(path, sc);
         }
 
     }
