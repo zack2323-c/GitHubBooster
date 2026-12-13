@@ -53,8 +53,20 @@ namespace GhBooster
 
             Endpoint a = eps[0], b = eps[1];
             bool swap = false;
-            if (b.SampleBps > 0 && a.SampleBps <= 0) swap = true;
-            else if (a.SampleBps > 0 && b.SampleBps > 0) swap = b.SampleBps > a.SampleBps;
+            if (a.Cand.IsMirror != b.Cand.IsMirror)
+            {
+                // Auto 已经按镜像优先排序；测速只用于同一条线路类别内部比较。
+                // 即使直连样本更快，也不能把镜像主线路换掉——直连保留为兜底。
+                swap = !a.Cand.IsMirror && b.Cand.IsMirror;
+                if (!swap)
+                    Util.Log("测速结果：保持镜像优先（{0}）；直连 {1} 仅作兜底",
+                        a.Cand.Source, b.Cand.Source);
+            }
+            else
+            {
+                if (b.SampleBps > 0 && a.SampleBps <= 0) swap = true;
+                else if (a.SampleBps > 0 && b.SampleBps > 0) swap = b.SampleBps > a.SampleBps;
+            }
 
             if (swap) { eps[0] = b; eps[1] = a; }
 

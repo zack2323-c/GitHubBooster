@@ -51,6 +51,7 @@ namespace GhBooster
                 case 429: return "镜像限流";
                 case 401: return "需要登录";
                 case 410: return "文件已删除（镜像返回 410）";
+                case 618: return "签名失效（链接已过期，GitHub 返回 618），请回 GitHub 下载页重新复制原始资产链接";
                 case 504: return "镜像网关超时（源站或镜像响应过慢）";
                 default:
                     if (code >= 500) return "镜像服务器错误（" + code + "），稍后重试或换线路";

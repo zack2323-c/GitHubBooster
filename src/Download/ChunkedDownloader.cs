@@ -324,7 +324,7 @@ namespace GhBooster
             {
                 req.Headers.Range = new RangeHeaderValue(start, start + len - 1);
                 req.Headers.TryAddWithoutValidation("Accept-Encoding", "identity");
-                using (HttpResponseMessage resp = await HttpTransport.Client.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false))
+                using (HttpResponseMessage resp = await DownloadPaths.SendWithTimeoutAsync(req, ct, 12).ConfigureAwait(false))
                 {
                     if (resp.StatusCode == (HttpStatusCode)429)
                         throw new RateLimitException();

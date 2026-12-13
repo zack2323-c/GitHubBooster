@@ -125,7 +125,28 @@ namespace GhBooster
                 //   MirrorOnly 只走镜像（带宽通常更好）
                 //   Auto       全给，探测后按实测快慢挑（默认）
                 List<Candidate> cands = DownloadPipeline.BuildCandidates(resolved, mode);
-                if (cands.Count == 0) { Fail(job, "没有可用地址"); return; }
+                if (cands.Count == 0)
+                {
+                    // 【严格模式】手动选的路就是唯一允许的路；没候选就明确失败，
+                    // 不能把「仅镜像」偷偷降级成直连，也不能把「IP 加速」换成镜像。
+                    if (mode == DownloadMode.MirrorOnly)
+                    {
+                        if (resolved.Kind == UrlKind.Objects)
+                        {
+                            if (Resolver.IsSignedUrlExpired(resolved.Normalized))
+                                Fail(job, "镜像加速没有可用候选：这是 release-assets 签名直链，签名失效（已过期）；镜像无法代理，请改用 IP 加速/直连，或回 GitHub 重新复制原始链接");
+                            else
+                                Fail(job, "镜像加速没有可用候选：这是 release-assets 签名直链，签名仍有效，但镜像无法代理，只能直连。请改用自动/IP 加速，或粘贴原始 releases/download 链接");
+                        }
+                        else
+                            Fail(job, "镜像加速没有可用候选：当前链接没有可用的镜像（镜像可能已全部禁用）。请检查镜像设置，或改用自动/直连");
+                    }
+                    else if (mode == DownloadMode.IpOnly)
+                        Fail(job, "IP 加速没有可用直连候选：请改用自动/镜像，或检查链接");
+                    else
+                        Fail(job, "没有可用地址");
+                    return;
+                }
 
                 ProbeResult[] probes = await ProbeService.ProbeAllBounded(cands, 9000, 22000, ct).ConfigureAwait(false);
 
@@ -142,15 +163,17 @@ namespace GhBooster
 
                 if (eps.Count == 0 && !string.IsNullOrEmpty(probeNote))
                 {
-                    // 【P1】Objects 签名链接：直连失败多半是签名过期/需要登录，文案要准确
-                    if (resolved.Kind == UrlKind.Objects)
+                    // 普通链接探明是网页错误页/异常小：盲试只会把错误页存成文件，直接失败。
+                    // 签名直链例外：IP 直连的完整 GET 可能成功，不能仅凭探测结果判死。
+                    if (resolved.Kind != UrlKind.Objects)
                     {
-                        Fail(job, "临时签名链接可能已过期或需要登录，请回 GitHub 下载页重新复制");
+                        string hint = mode == DownloadMode.MirrorOnly
+                            ? "。请改用自动/IP 加速，或换一个可用镜像"
+                            : "";
+                        Fail(job, probeNote + hint);
                         return;
                     }
-                    // 探明确认出「全部网页错误页 / 全部异常小」：盲试只会把错误页存成文件，直接失败
-                    Fail(job, probeNote);
-                    return;
+                    Util.Log("签名直链探测异常，改走 IP 直连盲试：" + probeNote);
                 }
 
                 if (eps.Count == 0)
@@ -158,6 +181,7 @@ namespace GhBooster
                     // 探测用的是 HEAD/Range 请求，很多镜像对这类请求不友好（直接 403 或不响应），
                     // 但完整 GET 是能下的。所以探测全失败不等于下不了——
                     // 这里退化成"盲试"：不挑线路、不限速，用第一条候选直接拉。
+                    // 签名直链也走这条：IP 直连可能成功；真过期时 HTTP 618 会给出准确提示。
                     Util.Log("所有探测都失败，改为直接尝试下载");
                     job.Message = "探测失败，直接尝试下载…";
                     Report(job);

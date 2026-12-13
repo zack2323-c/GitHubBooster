@@ -27,12 +27,11 @@ namespace GhBooster
                     break;
             }
 
-            // 选了单一模式但一个候选都没有 -> 回退到全部，别让任务直接死
+            // 【严格模式】手动选了「仅镜像」就只走镜像，选了「IP 加速」就只走直连；
+            // 没有候选时由调用方明确失败，绝不偷偷回退到另一类线路。
+            // 只有 Auto 才在直连/镜像之间按测速结果选择。
             if (cands.Count == 0)
-            {
-                Util.Log("选定模式下没有候选，回退到全部线路");
-                cands = new List<Candidate>(resolved.Candidates);
-            }
+                Util.Log("选定模式下没有候选：{0}（不回退到另一类线路）", mode);
             return cands;
         }
 
@@ -58,12 +57,12 @@ namespace GhBooster
             total = -1;
             dispName = null;
             note = null;
-            int okCount = 0, htmlCount = 0, tinyCount = 0;
+            int okCount = 0, htmlCount = 0, tinyCount = 0, zeroCount = 0;
             bool hasUnknownLength = false;
             Dictionary<long, int> lengthCounts = new Dictionary<long, int>();
             int bestCount = 0;
 
-            // 第一遍：统计（ok / 网页错误页 / 异常小 / 最大长度）
+            // 第一遍：统计（ok / 网页错误页 / 0 字节 / 异常小 / 最大长度）
             for (int i = 0; i < probes.Length; i++)
             {
                 ProbeResult p = probes[i];
@@ -74,6 +73,9 @@ namespace GhBooster
                 if (!p.Ok) continue;
                 okCount++;
                 if (IsHtmlErrorPage(cands[i], p)) { htmlCount++; continue; }
+                // 有些镜像返回 200 + Content-Length: 0，随后才吐 HTML/JS 挑战页；
+                // 0 字节且没有 Content-Disposition 的 release 响应不能当文件。
+                if (IsZeroLengthError(cands[i], p)) { zeroCount++; continue; }
                 // 【修正】tiny 规则只对 release 资产生效：README.md（text/plain）、3KB 的 zip
                 // 都是合法小文件，不能因为「小」就判定失败。
                 if (p.Length < 0) hasUnknownLength = true;
@@ -99,7 +101,9 @@ namespace GhBooster
             if (hasUnknownLength && lengthCounts.Count == 0) total = -1;
             if (okCount > 0 && htmlCount == okCount)
                 note = "所有线路都返回网页错误页（镜像可能限流或需要登录），已停止下载";
-            else if (okCount > 0 && tinyCount == okCount - htmlCount && tinyCount > 0)
+            else if (okCount > 0 && zeroCount > 0 && htmlCount + zeroCount == okCount)
+                note = "所有线路都返回 0 字节/空响应（镜像可能限流或需要登录），已停止下载";
+            else if (okCount > 0 && tinyCount > 0 && htmlCount + zeroCount + tinyCount == okCount)
                 note = "所有线路返回的内容都异常小（< " + (TinyBytes / 1024) + "KB），可能不是目标文件，已停止下载";
 
             // 第二遍：构建端点（整体异常时 eps 保持为空，让 RunAsync 直接失败）
@@ -112,6 +116,11 @@ namespace GhBooster
                 {
                     Util.Log("探测淘汰 {0}：返回网页错误页（Content-Type={1}, len={2}），不当成文件",
                         cands[i].Source, p.ContentType, p.Length);
+                    continue;
+                }
+                if (IsZeroLengthError(cands[i], p))
+                {
+                    Util.Log("探测淘汰 {0}：返回 0 字节且无 Content-Disposition，疑似镜像错误页", cands[i].Source);
                     continue;
                 }
                 // 【C1】release 资产返回 <16KB 的文本/json：几乎一定是错误页，剔除；
@@ -184,11 +193,23 @@ namespace GhBooster
         {
             if (p == null || !p.Ok) return false;
             string ct = p.ContentType ?? "";
-            if (ct.IndexOf("text/html", StringComparison.OrdinalIgnoreCase) < 0) return false;
+            // 有些镜像不返回 Content-Type，只给一个 200 + Loading.../JS 跳转页；
+            // 探测时读了 2KB 样本，这里用文件头兜底。
+            bool html = p.LooksLikeHtml ||
+                        ct.IndexOf("text/html", StringComparison.OrdinalIgnoreCase) >= 0;
+            if (!html) return false;
             if (IsHtmlFileUrl(cand)) return false;
             // 【中等-4】不再限制大小：CDN 的 403/登录页常见 50–300KB，同样是错误页。
             // 真正的 .html/.htm 下载已在上面放行。
             return true;
+        }
+
+        /// <summary>200 + 0 字节且没有 Content-Disposition：镜像的空响应/挑战页，不能当文件。</summary>
+        static bool IsZeroLengthError(Candidate cand, ProbeResult p)
+        {
+            if (p == null || !p.Ok || p.Length != 0) return false;
+            if (IsHtmlFileUrl(cand)) return false;   // 用户明确要一个空 html 时放行
+            return string.IsNullOrEmpty(p.DispositionName);
         }
 
         public static void PrepareSavePath(DownloadJob job, ResolvedUrl resolved, string dispName, ref string saveDir)
@@ -236,14 +257,22 @@ namespace GhBooster
             catch { }
         }
 
-        /// <summary>按延迟 + 线路健康度排序（就地）。采样测速由 SpeedSampler 在之后决定是否交换前两条。</summary>
+        /// <summary>
+        /// 按「镜像优先」+ 延迟/线路健康度排序（就地）。
+        /// Auto 模式下镜像永远排在直连前面，直连只作为镜像全部不可用时的兜底；
+        /// 手动模式 BuildCandidates 已经只保留一类候选，这里的分层不会改变其语义。
+        /// 采样测速由 SpeedSampler 在之后决定是否交换同一类中的前两条。
+        /// </summary>
         public static void RankEndpoints(List<Endpoint> eps, ProbeResult[] probes)
         {
-            List<Endpoint> sorted = eps.OrderBy(delegate (Endpoint e)
-            {
-                ProbeResult pr = probes.First(p => p.Url == e.Cand.Url);
-                return DownloadFeedback.EndpointScore(e.Cand.Source, pr.ElapsedMs);
-            }).ToList();
+            List<Endpoint> sorted = eps
+                .OrderBy(delegate (Endpoint e) { return e.Cand.IsMirror ? 0 : 1; })
+                .ThenBy(delegate (Endpoint e)
+                {
+                    ProbeResult pr = probes.First(p => p.Url == e.Cand.Url);
+                    return DownloadFeedback.EndpointScore(e.Cand.Source, pr.ElapsedMs);
+                })
+                .ToList();
             eps.Clear();
             eps.AddRange(sorted);
         }
@@ -255,15 +284,15 @@ namespace GhBooster
 
             if (mode == DownloadMode.Auto)
             {
-                // 自动：只选最快的那一条；其余置 0，正常调度会跳过，
-                // 只有在首选故障/跑满时由 Pick() 的兜底分支各挂 1 路。
+                // 自动：镜像优先，只选排在最前的镜像；直连只作为兜底。
+                // 其余端点置 0，正常调度会跳过，只有在首选故障/跑满时由 Pick() 的兜底分支各挂 1 路。
                 for (int i = 0; i < eps.Count; i++)
                 {
                     eps[i].MaxConcurrency = i == 0 ? Math.Max(2, connections) : 0;
                     eps[i].InitialMax = eps[i].MaxConcurrency;
                 }
                 long bestMs = probes.First(p => p.Url == eps[0].Cand.Url).ElapsedMs;
-                Util.Log("自动选择最快线路：{0}（{1}ms），独占 {2} 并发；其余 {3} 条仅在首选故障/跑满时各兜底 1 路",
+                Util.Log("自动选择线路（镜像优先）：{0}（{1}ms），独占 {2} 并发；其余 {3} 条仅在首选故障/跑满时各兜底 1 路",
                     eps[0].Cand.Source, bestMs, eps[0].MaxConcurrency, eps.Count - 1);
             }
             else
@@ -282,20 +311,29 @@ namespace GhBooster
             job.PrimarySource = eps[0].Cand.Source;
             job.TotalBytes = total;
 
-            // T-5：降级日志（直连不可用时明确记录，避免让人误以为在直连）
+            // T-5：线路日志。手动模式只报“所选线路”，不写“降级/自动切换”，
+            // 避免把「仅镜像」误读成从直连降级过来的。
             try
             {
-                if (eps[0].Cand.IsMirror)
+                if (mode == DownloadMode.MirrorOnly)
+                {
+                    Util.Log("线路选择：仅镜像，使用「{0}」（{1} 条镜像候选）", eps[0].Cand.Source, eps.Count);
+                }
+                else if (mode == DownloadMode.IpOnly)
+                {
+                    Util.Log("线路选择：仅直连，使用「{0}」（{1} 条直连候选）", eps[0].Cand.Source, eps.Count);
+                }
+                else if (eps[0].Cand.IsMirror)
                 {
                     bool directPresent = eps.Any(x => !x.Cand.IsMirror);
                     if (!directPresent)
-                        Util.Log("降级：直连不可用，已自动切换到镜像「{0}」", eps[0].Cand.Source);
+                        Util.Log("自动选择：只有镜像可用，使用镜像「{0}」", eps[0].Cand.Source);
                     else
-                        Util.Log("线路选择：镜像「{0}」比直连更快，已优先使用", eps[0].Cand.Source);
+                        Util.Log("自动选择：镜像优先，使用「{0}」；直连仅作兜底", eps[0].Cand.Source);
                 }
                 else
                 {
-                    Util.Log("线路选择：使用直连（{0} 条候选可用）", eps.Count);
+                    Util.Log("自动选择：没有可用镜像，使用直连「{0}」", eps[0].Cand.Source);
                 }
             }
             catch { }

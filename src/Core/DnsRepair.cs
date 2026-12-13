@@ -175,7 +175,16 @@ namespace GhBooster
             if (string.IsNullOrEmpty(adapter)) return "没有找到活动网卡，无法修改 DNS。";
 
             string original = CurrentDns(adapter);
-            SaveOriginal(adapter, original);
+
+            // 已经是公共 DNS 就直接返回：否则"启动检测→自动修复"会每次启动
+            // 都重跑两条 netsh（网卡重配置 + 几秒抖动），而值其实没变。
+            if (IsPublicDns(original))
+            {
+                detail = "当前已是 223.5.5.5 / 119.29.29.29，无需修改";
+                return "";
+            }
+
+            SaveOriginalOnce(adapter, original);
 
             string out1, out2;
             bool ok1 = RunNetsh("interface ip set dns \"" + adapter + "\" static 223.5.5.5", out out1);
@@ -194,12 +203,21 @@ namespace GhBooster
             string adapter, original;
             LoadOriginal(out adapter, out original);
             if (string.IsNullOrEmpty(adapter)) return "没有找到可还原的记录。";
-            if (string.IsNullOrEmpty(original) || original == "DHCP")
+
+            // 值没变就别折腾：每次 netsh 都会触发网卡重配置，
+            // 事后还会被判定为"又发生了改动"，白白多等几秒。
+            string current = CurrentDns(adapter);
+            bool wantDhcp = string.IsNullOrEmpty(original) || original == "DHCP";
+            if (wantDhcp)
             {
+                if (current == "DHCP") { detail = "当前已是 DHCP，无需还原"; return ""; }
                 RunNetsh("interface ip set dns \"" + adapter + "\" dhcp", out detail);
                 FlushDns();
                 return "";
             }
+
+            if (SameDnsSet(current, original)) { detail = "当前 DNS 与备份一致，无需还原"; return ""; }
+
             string[] parts = original.Split(new char[] { ',' }, StringSplitOptions.RemoveEmptyEntries);
             string out1;
             RunNetsh("interface ip set dns \"" + adapter + "\" static " + parts[0].Trim(), out out1);
@@ -233,6 +251,63 @@ namespace GhBooster
                 }
             }
             catch { return ""; }
+        }
+
+        /// <summary>
+        /// 保存"改动前的 DNS"，只保存一次。
+        ///
+        /// 之前的实现每次修复都无条件覆盖 dns.orig.txt：
+        /// 第二次修复会把"上次改成的 223.5.5.5"当作原始值存进去，
+        /// 用户真正的原始配置永久丢失，「还原 DNS」也就形同虚设。
+        ///
+        /// 规则：
+        ///  1. 已有备份、且备份对应的就是当前网卡 → 绝不覆盖；
+        ///  2. 没有备份（或备份属于另一块网卡）→ 保存当前值，
+        ///     但如果当前值已经是我们写入的公共 DNS，说明这是重复修复，
+        ///     保存它只会把"我们的修改"当成原始值，同样跳过。
+        /// </summary>
+        static void SaveOriginalOnce(string adapter, string dns)
+        {
+            string oldAdapter, oldDns;
+            LoadOriginal(out oldAdapter, out oldDns);
+            if (!string.IsNullOrEmpty(oldAdapter) && oldAdapter == adapter) return;
+            if (IsPublicDns(dns)) return;
+            SaveOriginal(adapter, dns);
+        }
+
+        /// <summary>当前 DNS 是否就是本程序写入的公共 DNS（223.5.5.5 / 119.29.29.29）</summary>
+        static bool IsPublicDns(string dns)
+        {
+            if (string.IsNullOrEmpty(dns)) return false;
+            string s = dns.Replace(" ", "");
+            return s.IndexOf("223.5.5.5", StringComparison.Ordinal) >= 0
+                && s.IndexOf("119.29.29.29", StringComparison.Ordinal) >= 0;
+        }
+
+        /// <summary>比较两组 DNS 是否等价（忽略顺序和空格）</summary>
+        static bool SameDnsSet(string a, string b)
+        {
+            string[] x = SplitDns(a);
+            string[] y = SplitDns(b);
+            if (x.Length != y.Length) return false;
+            Array.Sort(x);
+            Array.Sort(y);
+            for (int i = 0; i < x.Length; i++)
+                if (x[i] != y[i]) return false;
+            return true;
+        }
+
+        static string[] SplitDns(string s)
+        {
+            if (string.IsNullOrEmpty(s)) return new string[0];
+            string[] raw = s.Split(new char[] { ',' }, StringSplitOptions.RemoveEmptyEntries);
+            System.Collections.Generic.List<string> list = new System.Collections.Generic.List<string>();
+            foreach (string p in raw)
+            {
+                string t = p.Trim();
+                if (t.Length > 0) list.Add(t);
+            }
+            return list.ToArray();
         }
 
         static void SaveOriginal(string adapter, string dns)

@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
+using System.Text;
 using System.Text.RegularExpressions;
 
 namespace GhBooster
@@ -270,17 +272,86 @@ namespace GhBooster
                    u.IndexOf("githubusercontent.com", StringComparison.OrdinalIgnoreCase) >= 0;
         }
 
+        /// <summary>
+        /// 签名直链是否已过期：优先看 se/ske（SAS），没有再看 JWT 的 exp。
+        /// 只用于提示文案，不做安全校验；解析失败按“未过期”处理，交给实际请求判断。
+        /// </summary>
+        public static bool IsSignedUrlExpired(string url)
+        {
+            if (string.IsNullOrEmpty(url)) return false;
+            int q = url.IndexOf('?');
+            if (q < 0) return false;
+            string query = url.Substring(q + 1);
+            DateTimeOffset now = DateTimeOffset.UtcNow;
+            foreach (string part in query.Split('&'))
+            {
+                int eq = part.IndexOf('=');
+                if (eq <= 0) continue;
+                string key = part.Substring(0, eq);
+                string val = part.Substring(eq + 1).Replace("+", " ");
+                try { val = Uri.UnescapeDataString(val); } catch { }
+                if (key.Equals("se", StringComparison.OrdinalIgnoreCase) ||
+                    key.Equals("ske", StringComparison.OrdinalIgnoreCase))
+                {
+                    DateTimeOffset when;
+                    if (DateTimeOffset.TryParse(val, CultureInfo.InvariantCulture,
+                            DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out when) &&
+                        when <= now)
+                        return true;
+                }
+                else if (key.Equals("jwt", StringComparison.OrdinalIgnoreCase) && JwtExpired(val, now))
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        static bool JwtExpired(string token, DateTimeOffset now)
+        {
+            try
+            {
+                string[] parts = token.Split('.');
+                if (parts.Length < 2) return false;
+                string payload = parts[1].Replace('-', '+').Replace('_', '/');
+                switch (payload.Length % 4)
+                {
+                    case 2: payload += "=="; break;
+                    case 3: payload += "="; break;
+                }
+                string json = Encoding.UTF8.GetString(Convert.FromBase64String(payload));
+                Match m = Regex.Match(json, @"""exp""\s*:\s*(\d+)");
+                long exp;
+                if (!m.Success || !long.TryParse(m.Groups[1].Value, out exp)) return false;
+                return DateTimeOffset.FromUnixTimeSeconds(exp) <= now;
+            }
+            catch { return false; }
+        }
+
         /// <summary>从签名 URL 的 query 里取文件名：?rscd=attachment; filename=xxx 或 response-content-disposition</summary>
         static string SignedFileName(string u)
         {
             int q = u.IndexOf('?');
             if (q < 0) return null;
             string query = u.Substring(q + 1);
-            Match m = Regex.Match(query, @"filename=([^&;]+)", RegexOptions.IgnoreCase);
-            if (!m.Success) return null;
-            string name = m.Groups[1].Value.Trim('"', '\'');
-            try { name = Uri.UnescapeDataString(name); } catch { }
-            return string.IsNullOrEmpty(name) ? null : name;
+            // 【P2】rscd/response-content-disposition 的值可能是 URL 编码的
+            // （attachment%3B+filename%3D...），先按参数取值再解码，不能直接对整串 regex。
+            foreach (string part in query.Split('&'))
+            {
+                int eq = part.IndexOf('=');
+                if (eq <= 0) continue;
+                string key = part.Substring(0, eq);
+                if (!key.Equals("rscd", StringComparison.OrdinalIgnoreCase) &&
+                    !key.Equals("response-content-disposition", StringComparison.OrdinalIgnoreCase))
+                    continue;
+                string val = part.Substring(eq + 1).Replace("+", " ");
+                try { val = Uri.UnescapeDataString(val); } catch { }
+                Match m = Regex.Match(val, @"filename\s*=\s*(""?)([^"";]+)\1", RegexOptions.IgnoreCase);
+                if (!m.Success) continue;
+                string name = m.Groups[2].Value.Trim('"', '\'');
+                if (!string.IsNullOrEmpty(name)) return name;
+            }
+            return null;
         }
 
         /// <summary>URL 路径的最后一段（去掉 query）。</summary>

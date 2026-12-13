@@ -91,7 +91,10 @@ namespace GhBooster
         static bool IsHtmlLike(ProbeResult p)
         {
             string ct = p.ContentType ?? "";
-            if (ct.IndexOf("text/html", StringComparison.OrdinalIgnoreCase) < 0) return false;
+            bool html = p.LooksLikeHtml ||
+                        ct.IndexOf("text/html", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                        (p.Length == 0 && string.IsNullOrEmpty(ct));
+            if (!html) return false;
             string u = p.Url ?? "";
             int q = u.IndexOf('?');
             if (q >= 0) u = u.Substring(0, q);

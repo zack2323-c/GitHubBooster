@@ -41,7 +41,7 @@ namespace GhBooster
 
                     using (HttpRequestMessage req = DownloadEngine.BuildGetRequest(e.Cand.Url, resumeFrom > 0 ? resumeFrom : -1, -1))
                     {
-                        using (HttpResponseMessage resp = await HttpTransport.Client.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false))
+                        using (HttpResponseMessage resp = await DownloadPaths.SendWithTimeoutAsync(req, ct, 12).ConfigureAwait(false))
                         {
                             DownloadEngine.EnsureSuccess(resp, e.Cand.Source);
 

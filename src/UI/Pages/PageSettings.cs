@@ -523,35 +523,97 @@ namespace GhBooster
         }
 
         // ---------------------------------------------------------------- 动作
+        //
+        // 注意：DNS 这几个动作背后是 netsh / nslookup / ipconfig，每个都要起一个子进程
+        // 并等它退出（超时 5–8 秒）。以前全部同步跑在 UI 线程上，点一下整个窗口会
+        // 几秒钟不响应、不重绘（用户感受就是"卡死"）。统一改成后台线程执行 + 按钮置灰，
+        // 结果再 BeginInvoke 回 UI 线程提示。
 
         void FixDns()
         {
-            DnsRepair.Result r = DnsRepair.Check();
-            _main.Toast(r.Summary());
-            if (!r.Polluted && r.SystemOk) return;
-            if (!ElevationService.IsAdmin())
+            if (!_btnDnsFix.Enabled) return;
+            _btnDnsFix.Enabled = false;
+            _btnDnsRestore.Enabled = false;
+            _btnDnsFix.Text = "检查中…";
+
+            System.Threading.Tasks.Task.Run(delegate
             {
-                _main.Toast("修改 DNS 需要管理员权限：请右键以管理员身份运行");
-                return;
-            }
-            bool go = ConfirmDialog.Ask(FindForm(),
-                "DNS 污染修复",
-                r.Summary() + "\n\n是否把网卡「" + r.Adapter + "」的 DNS 改为 223.5.5.5 / 119.29.29.29？\n原 DNS 会被记录，可用「还原 DNS」恢复。",
-                "修复 DNS", "取消");
-            if (!go) return;
-            string detail;
-            string err = DnsRepair.SetPublicDns(out detail);
-            if (string.IsNullOrEmpty(err)) _main.Toast("DNS 已修复：" + detail);
-            else _main.Toast(err);
+                DnsRepair.Result r = DnsRepair.Check();
+                try
+                {
+                    BeginInvoke(new Action(delegate
+                    {
+                        _btnDnsFix.Enabled = true;
+                        _btnDnsRestore.Enabled = true;
+                        _btnDnsFix.Text = "检查 DNS";
+                        _main.Toast(r.Summary());
+                        if (!r.Polluted && r.SystemOk) return;
+                        if (!ElevationService.IsAdmin())
+                        {
+                            _main.Toast("修改 DNS 需要管理员权限：请右键以管理员身份运行");
+                            return;
+                        }
+                        bool go = ConfirmDialog.Ask(FindForm(),
+                            "DNS 污染修复",
+                            r.Summary() + "\n\n是否把网卡「" + r.Adapter + "」的 DNS 改为 223.5.5.5 / 119.29.29.29？\n原 DNS 会被记录，可用「还原 DNS」恢复。",
+                            "修复 DNS", "取消");
+                        if (!go) return;
+                        ApplyPublicDns();
+                    }));
+                }
+                catch { }
+            });
+        }
+
+        void ApplyPublicDns()
+        {
+            _btnDnsFix.Enabled = false;
+            _btnDnsRestore.Enabled = false;
+            _btnDnsFix.Text = "修复中…";
+
+            System.Threading.Tasks.Task.Run(delegate
+            {
+                string detail;
+                string err = DnsRepair.SetPublicDns(out detail);
+                try
+                {
+                    BeginInvoke(new Action(delegate
+                    {
+                        _btnDnsFix.Enabled = true;
+                        _btnDnsRestore.Enabled = true;
+                        _btnDnsFix.Text = "检查 DNS";
+                        _main.Toast(string.IsNullOrEmpty(err) ? "DNS 已修复：" + detail : err);
+                    }));
+                }
+                catch { }
+            });
         }
 
         void RestoreDns()
         {
             if (!ElevationService.IsAdmin()) { _main.Toast("需要管理员权限：请右键以管理员身份运行"); return; }
-            string detail;
-            string err = DnsRepair.RestoreDns(out detail);
-            if (string.IsNullOrEmpty(err)) _main.Toast("DNS 已还原（" + detail + "）");
-            else _main.Toast(err);
+            if (!_btnDnsRestore.Enabled) return;
+            _btnDnsRestore.Enabled = false;
+            _btnDnsFix.Enabled = false;
+            _btnDnsRestore.Text = "还原中…";
+
+            System.Threading.Tasks.Task.Run(delegate
+            {
+                string detail;
+                string err = DnsRepair.RestoreDns(out detail);
+                try
+                {
+                    BeginInvoke(new Action(delegate
+                    {
+                        _btnDnsRestore.Enabled = true;
+                        _btnDnsFix.Enabled = true;
+                        _btnDnsRestore.Text = "还原 DNS";
+                        if (!string.IsNullOrEmpty(err)) _main.Toast(err);
+                        else _main.Toast(string.IsNullOrEmpty(detail) ? "DNS 已还原" : "DNS 已还原（" + detail + "）");
+                    }));
+                }
+                catch { }
+            });
         }
 
         void ProbeMirrors()

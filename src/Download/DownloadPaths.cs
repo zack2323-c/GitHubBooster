@@ -6,6 +6,8 @@ using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
 
 namespace GhBooster
 {
@@ -143,6 +145,29 @@ namespace GhBooster
                     : new RangeHeaderValue(rangeStart, null);
             return req;
         }
+        /// <summary>
+        /// 带响应头超时的 SendAsync：直连 IP 半死时 TLS/头阶段可能一直不返回，
+        /// HttpClient.Timeout 默认 60s，界面会长时间 0 B/s；这里 12s 先放弃，交给引擎换线重试。
+        /// </summary>
+        public static async Task<HttpResponseMessage> SendWithTimeoutAsync(
+            HttpRequestMessage req, CancellationToken ct, int timeoutSeconds)
+        {
+            using (CancellationTokenSource timeout = CancellationTokenSource.CreateLinkedTokenSource(ct))
+            {
+                timeout.CancelAfter(timeoutSeconds * 1000);
+                try
+                {
+                    return await HttpTransport.Client.SendAsync(req, HttpCompletionOption.ResponseHeadersRead,
+                        timeout.Token).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                    if (ct.IsCancellationRequested) throw;
+                    throw new TimeoutException("连接 " + timeoutSeconds + " 秒未返回响应");
+                }
+            }
+        }
+
         public static void EnsureSuccess(HttpResponseMessage resp, string source)
         {
             if (resp.IsSuccessStatusCode) return;

@@ -20,6 +20,8 @@ namespace GhBooster
         public string FinalUrl;
         public string Error;
         public long ElapsedMs;
+        /// <summary>响应体开头是否像 HTML/JS 跳转页（有些镜像不返回 Content-Type）。</summary>
+        public bool LooksLikeHtml;
         /// <summary>【吞吐】探测时读 256KB 样本测出的字节/秒；0 表示没测出来（读超时/空响应）。</summary>
         public double SpeedBps;
     }
@@ -180,6 +182,8 @@ namespace GhBooster
                         {
                             DateTime t1 = DateTime.UtcNow;
                             long got = 0;
+                            byte[] head = new byte[2048];
+                            int headLen = 0;
                             using (Stream s = await resp.Content.ReadAsStreamAsync().ConfigureAwait(false))
                             {
                                 byte[] buf = new byte[16384];
@@ -190,9 +194,16 @@ namespace GhBooster
                                     if (done != readTask) break;
                                     int n = readTask.Result;
                                     if (n <= 0) break;
+                                    if (headLen < head.Length)
+                                    {
+                                        int copy = Math.Min(n, head.Length - headLen);
+                                        Array.Copy(buf, 0, head, headLen, copy);
+                                        headLen += copy;
+                                    }
                                     got += n;
                                 }
                             }
+                            pr.LooksLikeHtml = ContentGuard.LooksLikeHtml(head, headLen);
                             double readMs = (DateTime.UtcNow - t1).TotalMilliseconds;
                             if (got > 0 && readMs > 0) pr.SpeedBps = got * 1000.0 / readMs;
                         }

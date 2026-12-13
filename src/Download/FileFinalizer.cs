@@ -33,6 +33,16 @@ namespace GhBooster
             {
                 if (!File.Exists(partPath)) return "临时文件不存在（可能已被删除）";
 
+                // 0.5) 内容兜底：镜像返回 200 + HTML/JS 跳转页时，长度校验可能是“对的”，
+                //      必须在落盘前按文件头拦掉，不能把 644B 的 Loading... 页存成 exe。
+                string contentErr = ContentGuard.CheckDownloadedFile(partPath, savePath, totalBytes);
+                if (!string.IsNullOrEmpty(contentErr))
+                {
+                    try { File.Delete(partPath); } catch { }
+                    try { File.Delete(savePath + ".ghdl"); } catch { }
+                    return contentErr;
+                }
+
                 // 1) 大小校验：长度对不上直接失败
                 if (totalBytes > 0)
                 {

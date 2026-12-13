@@ -33,7 +33,7 @@ namespace GhBooster
             else if (mode == 2)
                 Subtitle = "镜像加速 · " + conns + " 路分片全部走镜像前缀，不建立 github.com 直连";
             else
-                Subtitle = "自动 · 握手 " + mirrors + " 个镜像取最快线路，" + conns + " 路分片，其余留作故障切换";
+                Subtitle = "自动 · 优先使用镜像（" + mirrors + " 个），" + conns + " 路分片，直连仅作兜底";
             Invalidate();
         }
 
@@ -147,10 +147,32 @@ namespace GhBooster
             _main.Settings.DownloadLineMode = mode;
             SettingsService.Save(_main.Settings);
             _main.OnLineModeChanged();
+            // 切线路后旧连接池里的连接可能已经半死（尤其直连 IP 刚失效），
+            // 清一次池，避免新引擎复用坏连接看起来像“进度不动”。
+            try { HttpEngine.Reset(); } catch { }
+            Util.Log("线路模式切换：{0}，HTTP 连接池已重置",
+                mode == (int)DownloadMode.IpOnly ? "IP 加速" : mode == (int)DownloadMode.MirrorOnly ? "镜像加速" : "自动推荐");
             RefreshModeHint(mode);
             RefreshModeButtons();
             if (mode == 1)
-                _main.Toast("IP 加速只走单路直连：并发已锁定为 1");
+            {
+                bool hostsMissing = !_main.Settings.AutoHosts && !HostsManager.IsApplied();
+                bool hostsEnabling = false;
+                if (hostsMissing &&
+                    ConfirmDialog.Ask(this, "IP 加速需要 hosts 优选",
+                        "当前没有启用 hosts 优选，IP 加速会直接使用系统 DNS。\r\n" +
+                        "如果 DNS 返回了失效的 GitHub IP（例如 57.155.223.240），进度会一直是 0 B/s。\r\n\r\n" +
+                        "是否现在启用 hosts 优选？程序会测速并把 github.com 等域名映射到可用 IP（需要管理员权限）。",
+                        "启用 hosts 优选", "暂不"))
+                {
+                    _main.SetAutoHosts(true);
+                    hostsEnabling = true;
+                }
+                string tip = "IP 加速只走单路直连：并发已锁定为 1";
+                if (hostsMissing && !hostsEnabling)
+                    tip += "；当前未启用 hosts 优选，系统 DNS 可能返回无效 IP";
+                _main.Toast(tip);
+            }
         }
 
         void RefreshModeButtons()
@@ -281,7 +303,115 @@ namespace GhBooster
             }
 
             if (r.Candidates.Count == 0) { _main.Toast("无法识别的链接"); return; }
+            // 【严格模式】手动选了哪条路就只走哪条路；但不能只弹一句死提示，
+            // 否则签名直链在「镜像加速」下会完全没法下。零候选时让用户明确选择
+            // 「改用自动推荐」，不确认就取消——仍然不会偷偷回退。
+            if (_main.Settings.DownloadLineMode == 2 && !HasMirrorCandidate(r))
+            {
+                bool signed = r.Kind == UrlKind.Objects;
+                bool expired = signed && Resolver.IsSignedUrlExpired(r.Normalized);
+                int mirrorCount = _main.Settings.DownloadMirrors().Count;
+                string title = signed ? (expired ? "签名失效" : "签名直链只能直连") : "此链接不能走镜像";
+                string why;
+                if (signed)
+                {
+                    if (expired)
+                    {
+                        why = "这条 release-assets 签名直链已经过期（se/ske 或 JWT 已失效）。\r\n";
+                        why += "镜像无法代理；IP 直连仍可尝试，如果直连返回 HTTP 618，再回 GitHub 重新复制原始链接。";
+                    }
+                    else
+                    {
+                        why = "这条链接是 GitHub 的 release-assets 签名直链：授权参数只对直连有效，镜像前缀无法代理。\r\n";
+                        if (mirrorCount > 0)
+                            why += "镜像线路本身可用：当前 " + mirrorCount + " 个下载镜像启用，换普通 releases/download 链接仍会正常使用。\r\n";
+                        else
+                            why += "当前下载镜像全部被禁用；不过这条签名直链本身也只能直连。\r\n";
+                        why += "签名有有效期（几分钟到一小时不等），过期后大文件走直连也会出现 HTTP 618。\r\n";
+                        why += "想继续走镜像：请粘贴原始 https://github.com/<owner>/<repo>/releases/download/<tag>/<file> 链接。";
+                    }
+                }
+                else
+                {
+                    why = "当前链接没有可用的镜像候选（镜像可能已全部禁用）。";
+                }
+                Util.Log("提示：镜像加速遇到无镜像候选（签名直链={0}，签名过期={1}，启用镜像={2}），已提示用户不会偷偷直连",
+                    signed, expired, mirrorCount);
+                if (expired)
+                {
+                    if (ConfirmDialog.Ask(this, title,
+                            why + "\r\n\r\n是否改用「IP 加速」走直连尝试？",
+                            "改用 IP 加速", "取消"))
+                    {
+                        _main.Settings.DownloadLineMode = 1;
+                        SettingsService.Save(_main.Settings);
+                        _main.OnLineModeChanged();
+                        RefreshModeHint(1);
+                        RefreshModeButtons();
+                        StartDownload();
+                    }
+                    return;
+                }
+                if (ConfirmDialog.Ask(this, title,
+                        why + "\r\n\r\n是否改用「自动推荐」下载？",
+                        "改用自动推荐", "取消"))
+                {
+                    _main.Settings.DownloadLineMode = 0;
+                    SettingsService.Save(_main.Settings);
+                    _main.OnLineModeChanged();
+                    RefreshModeHint(0);
+                    RefreshModeButtons();
+                    StartDownload();
+                }
+                return;
+            }
+            if (_main.Settings.DownloadLineMode == 1 && !HasDirectCandidate(r))
+            {
+                if (ConfirmDialog.Ask(this, "此链接没有直连",
+                        "当前链接没有可用的直连候选。\r\n\r\n是否改用「自动推荐」下载？",
+                        "改用自动推荐", "取消"))
+                {
+                    _main.Settings.DownloadLineMode = 0;
+                    SettingsService.Save(_main.Settings);
+                    _main.OnLineModeChanged();
+                    RefreshModeHint(0);
+                    RefreshModeButtons();
+                    StartDownload();
+                }
+                return;
+            }
+            if (r.Kind == UrlKind.Objects)
+            {
+                if (Resolver.IsSignedUrlExpired(r.Normalized))
+                {
+                    // 不再一看到过期就拒绝：IP 直连仍可能成功，让引擎实际试一次；
+                    // 真返回 618 时再由引擎给“签名失效”提示。
+                    _main.Toast("签名直链已过期：镜像无法代理，将尝试 IP 直连；若返回 618 请重新复制链接");
+                    Util.Log("提示：检测到过期签名直链（Objects），仍允许 IP 直连尝试");
+                }
+                else
+                {
+                    _main.Toast("签名直链只能直连（镜像不参与）；大文件建议改用原始 releases/download 链接");
+                    Util.Log("提示：检测到签名直链（Objects），只能直连；建议使用原始 releases/download 链接");
+                }
+            }
             AddJob(url, r);
+        }
+
+        static bool HasMirrorCandidate(ResolvedUrl r)
+        {
+            if (r == null || r.Candidates == null) return false;
+            for (int i = 0; i < r.Candidates.Count; i++)
+                if (r.Candidates[i] != null && r.Candidates[i].IsMirror) return true;
+            return false;
+        }
+
+        static bool HasDirectCandidate(ResolvedUrl r)
+        {
+            if (r == null || r.Candidates == null) return false;
+            for (int i = 0; i < r.Candidates.Count; i++)
+                if (r.Candidates[i] != null && !r.Candidates[i].IsMirror) return true;
+            return false;
         }
 
         void AddJob(string originalUrl, ResolvedUrl r)
