@@ -484,6 +484,44 @@ namespace GhBooster.Tests
                     DownloadPipeline.BuildEndpointsEx(cs2, prs4, eps2, out t2, out d2, out note2);
                     Check("P4-51 正常大小 -> 无整体提示", eps2.Count == 2 && string.IsNullOrEmpty(note2), "note=" + note2);
                 }
+
+                // 复核用例 A1/A2/A3/C1（回归）
+                {
+                    long ta; string da, na;
+                    // A1: 3KB README.md（text/plain，非 release）
+                    List<Candidate> ca = new List<Candidate>();
+                    ca.Add(new Candidate("https://raw.githubusercontent.com/o/r/main/README.md", "raw", false));
+                    ProbeResult[] pa = new ProbeResult[] { new ProbeResult { Ok = true, Length = 3000, ContentType = "text/plain" } };
+                    List<Endpoint> ea = new List<Endpoint>();
+                    DownloadPipeline.BuildEndpointsEx(ca, pa, ea, out ta, out da, out na);
+                    Check("P4-52 A1 小文本文件不被当错误页", ea.Count == 1 && string.IsNullOrEmpty(na), "eps=" + ea.Count + " note=" + na);
+
+                    // A2: 3KB zip（非 release 资产）
+                    List<Candidate> cb = new List<Candidate>();
+                    cb.Add(new Candidate("https://codeload.github.com/o/r/zip/main", "codeload", false));
+                    ProbeResult[] pb = new ProbeResult[] { new ProbeResult { Ok = true, Length = 3000, ContentType = "application/zip" } };
+                    List<Endpoint> eb = new List<Endpoint>();
+                    DownloadPipeline.BuildEndpointsEx(cb, pb, eb, out ta, out da, out na);
+                    Check("P4-53 A2 小 zip 不被当错误页", eb.Count == 1 && string.IsNullOrEmpty(na), "eps=" + eb.Count + " note=" + na);
+
+                    // A3: 20KB 文本
+                    ProbeResult[] pc = new ProbeResult[] { new ProbeResult { Ok = true, Length = 20 * 1024, ContentType = "text/plain" } };
+                    List<Endpoint> ec = new List<Endpoint>();
+                    DownloadPipeline.BuildEndpointsEx(ca, pc, ec, out ta, out da, out na);
+                    Check("P4-54 A3 20KB 文本通过", ec.Count == 1 && string.IsNullOrEmpty(na), "eps=" + ec.Count + " note=" + na);
+
+                    // C1: 559B json 错误页（release 资产）+ len=-1 真实线路
+                    List<Candidate> cd = new List<Candidate>();
+                    cd.Add(new Candidate("https://example.com/releases/download/v1/a.exe", "bad", true));
+                    cd.Add(new Candidate("https://mirror.example.com/a.exe", "good", true));
+                    ProbeResult[] pd = new ProbeResult[] {
+                        new ProbeResult { Ok = true, Length = 559, ContentType = "application/json" },
+                        new ProbeResult { Ok = true, Length = -1, ContentType = "application/octet-stream" }
+                    };
+                    List<Endpoint> ed = new List<Endpoint>();
+                    DownloadPipeline.BuildEndpointsEx(cd, pd, ed, out ta, out da, out na);
+                    Check("P4-55 C1 559B 错误页剔除、total 未知", ed.Count == 1 && ta == -1, "eps=" + ed.Count + " total=" + ta);
+                }
                 Check("P4-43 看门狗传入 wasSystemProxy", SourceContains("UI", "AppLifecycleHost.cs", "OnProxyDied(wasSystemProxy)"));
                 Check("P4-22 空闲阈值默认（隧道 60 / HTTP 120）", text.Contains("TunnelIdleMs = 60000") && text.Contains("HttpIdleMs = 120000"), "源码未找到 TunnelIdleMs/HttpIdleMs 默认值");
             }

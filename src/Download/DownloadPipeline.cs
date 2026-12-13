@@ -56,6 +56,7 @@ namespace GhBooster
             dispName = null;
             note = null;
             int okCount = 0, htmlCount = 0, tinyCount = 0;
+            bool hasUnknownLength = false;
             const long TinyBytes = 16 * 1024;
             Dictionary<long, int> lengthCounts = new Dictionary<long, int>();
             int bestCount = 0;
@@ -72,8 +73,10 @@ namespace GhBooster
                 if (IsHtmlErrorPage(cands[i], p)) { htmlCount++; continue; }
                 // 【修正】tiny 规则只对 release 资产生效：README.md（text/plain）、3KB 的 zip
                 // 都是合法小文件，不能因为「小」就判定失败。
+                if (p.Length < 0) hasUnknownLength = true;
                 if (p.Length >= 0 && p.Length < TinyBytes && IsReleaseAssetUrl(cands[i])) tinyCount++;
-                if (p.Length >= 0)
+                // 【C1】tiny 端点不参与 total：一个 559B 错误页不能代表文件总长
+                if (p.Length >= 0 && !(p.Length < TinyBytes && IsReleaseAssetUrl(cands[i])))
                 {
                     int cnt;
                     lengthCounts[p.Length] = lengthCounts.TryGetValue(p.Length, out cnt) ? cnt + 1 : 1;
@@ -89,6 +92,8 @@ namespace GhBooster
                     bestCount = kv.Value;
                 }
             }
+            // 【C1】只有「未知长度」线路时不要把 559B 当总长：total 置 -1，单流会按响应头确定
+            if (hasUnknownLength && lengthCounts.Count == 0) total = -1;
             if (okCount > 0 && htmlCount == okCount)
                 note = "所有线路都返回网页错误页（镜像可能限流或需要登录），已停止下载";
             else if (okCount > 0 && tinyCount == okCount - htmlCount && tinyCount > 0)
@@ -104,6 +109,13 @@ namespace GhBooster
                 {
                     Util.Log("探测淘汰 {0}：返回网页错误页（Content-Type={1}, len={2}），不当成文件",
                         cands[i].Source, p.ContentType, p.Length);
+                    continue;
+                }
+                // 【C1】release 资产返回 <16KB：几乎一定是错误页，剔除；
+                // len=-1 的线路保留（它可能才是真正的大文件）。
+                if (p.Length >= 0 && p.Length < TinyBytes && IsReleaseAssetUrl(cands[i]))
+                {
+                    Util.Log("探测淘汰 {0}：release 资产只有 {1} 字节，疑似错误页", cands[i].Source, p.Length);
                     continue;
                 }
                 // 【P0-2】长度与最大长度不一致的线路：多半是错误页/旧版本文件，不能拼进同一个 .part
