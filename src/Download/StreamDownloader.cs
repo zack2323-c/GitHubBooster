@@ -47,9 +47,9 @@ namespace GhBooster
 
                             // 【P4 修复】单流也要校验 Content-Range 起点：
                             // 有些镜像返回 206 但起点不对，写入会得到"长度对、内容错"的文件。
+                            System.Net.Http.Headers.ContentRangeHeaderValue cr = resp.Content.Headers.ContentRange;
                             if (resp.StatusCode == HttpStatusCode.PartialContent)
                             {
-                                System.Net.Http.Headers.ContentRangeHeaderValue cr = resp.Content.Headers.ContentRange;
                                 if (cr != null && cr.HasRange &&
                                     (!cr.From.HasValue || cr.From.Value != resumeFrom))
                                 {
@@ -57,10 +57,17 @@ namespace GhBooster
                                         "，实际 " + (cr.From.HasValue ? cr.From.Value.ToString() : "无") + "）");
                                 }
                             }
-                            if (job.TotalBytes <= 0 && resp.Content.Headers.ContentLength.HasValue)
-                                job.TotalBytes = resp.Content.Headers.ContentLength.Value;
+                            if (job.TotalBytes <= 0)
+                            {
+                                // 【P2-7】206 的 Content-Length 是「总长 − 已下」，不是总长；
+                                // 只有 Content-Range.Length 才是文件总长。用错会导致大小校验永远失败。
+                                if (resp.StatusCode == HttpStatusCode.PartialContent && cr != null && cr.Length.HasValue)
+                                    job.TotalBytes = cr.Length.Value;
+                                else if (resp.Content.Headers.ContentLength.HasValue)
+                                    job.TotalBytes = resp.Content.Headers.ContentLength.Value;
+                            }
                             job.PrimarySource = e.Cand.Source;
-                            job.Message = "单线下载（" + e.Cand.Source + "）";
+                            job.Message = string.IsNullOrEmpty(job.Warning) ? "单线下载（" + e.Cand.Source + "）" : job.Warning;
                             FileMode mode = resumeFrom > 0 && resp.StatusCode == HttpStatusCode.PartialContent
                                 ? FileMode.Append : FileMode.Create;
                             if (mode == FileMode.Create) { resumeFrom = 0; job.DoneBytes = 0; }

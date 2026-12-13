@@ -238,6 +238,16 @@ namespace GhBooster
 
         void AddJob(string originalUrl, ResolvedUrl r)
         {
+            // 【P2-11】同一 URL 已有活动任务：只提示，不新建（避免多个任务抢同一个 .part）
+            foreach (DownloadJob j in Jobs)
+            {
+                if (j != null && j.IsActive && string.Equals(j.NormalizedUrl, r.Normalized, StringComparison.OrdinalIgnoreCase))
+                {
+                    ToastUi("该链接已在下载列表中，无需重复添加");
+                    return;
+                }
+            }
+
             DownloadJob job = new DownloadJob();
             job.InputUrl = originalUrl;
             job.NormalizedUrl = r.Normalized;

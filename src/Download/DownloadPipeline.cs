@@ -119,7 +119,8 @@ namespace GhBooster
                 // 不要静默丢到 C 盘：用户配了 F 盘目录但盘没挂载时，明确回退并提示
                 string fallback = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
                 Util.Log("保存目录不可用（{0}），回退到 {1}", saveDir, fallback);
-                job.Message = "保存目录不可用，已改存到 " + fallback;
+                // 【P2-8】写 Warning 而不是 Message：Message 会被「连接 N 条线路」等进度文案覆盖
+                job.Warning = "保存目录不可用，已改存到 " + fallback;
                 saveDir = fallback;
             }
             if (!Directory.Exists(saveDir)) Directory.CreateDirectory(saveDir);

@@ -13,6 +13,13 @@ using System.Threading.Tasks;
 namespace GhBooster
 {
     /// <summary>P3-6：分片下载（从 DownloadEngine 拆分，行为不变）。</summary>
+    /// <summary>【P2-9】4xx（404/403/410）表示资源不可用，重试只会放大请求量。</summary>
+    internal sealed class NonRetryableHttpException : Exception
+    {
+        public readonly int Code;
+        public NonRetryableHttpException(int code, string message) : base(message) { Code = code; }
+    }
+
     internal sealed class ChunkedDownloader
     {
         /// <summary>单笔读取的停顿上限：超过就判定这条线路卡死，换线重试。</summary>
@@ -51,6 +58,9 @@ namespace GhBooster
             EnsureFileSize(partPath, total);
             job.DoneBytes = already;
             job.Progress = (double)already / total;
+            // 【P2-10】预分配后立刻写一次 sidecar：否则前 8 块内暂停会留下无 .ghdl 的满尺寸 .part，
+            // 下次只能当成「无主残片」另起 (2)，断点白丢。
+            SaveSidecar(sidecarPath, job, chunk, doneFlags, total);
 
             int cursor = 0;
             object qlock = new object();
@@ -146,6 +156,7 @@ namespace GhBooster
                                     }
                                     Util.Log("线路限速 {0}，冷却 5s（并发降至 {1}）", ep.Cand.Source, ep.MaxConcurrency);
                                 }
+                                catch (NonRetryableHttpException) { throw; }
                                 catch (OperationCanceledException)
                                 {
                                     // 【P1-09】不要在这里 Active--：finally 已经减过了。
@@ -233,6 +244,7 @@ namespace GhBooster
                                     ok = true;
                                 }
                                 catch (OperationCanceledException) { throw; }
+                                catch (NonRetryableHttpException) { throw; }
                                 catch { retry = true; }
                                 if (retry) await Task.Delay(300).ConfigureAwait(false);
                             }
@@ -298,6 +310,10 @@ namespace GhBooster
                         throw new RateLimitException();
                     if (resp.StatusCode == HttpStatusCode.OK && start > 0)
                         throw new Exception("该线路不支持分段");
+                    if (resp.StatusCode == HttpStatusCode.NotFound || resp.StatusCode == HttpStatusCode.Forbidden ||
+                        resp.StatusCode == HttpStatusCode.Gone)
+                        throw new NonRetryableHttpException((int)resp.StatusCode,
+                            "HTTP " + (int)resp.StatusCode + "（资源不可用，不再重试）");
                     if (resp.StatusCode != HttpStatusCode.PartialContent && resp.StatusCode != HttpStatusCode.OK)
                         throw new Exception("HTTP " + (int)resp.StatusCode);
 

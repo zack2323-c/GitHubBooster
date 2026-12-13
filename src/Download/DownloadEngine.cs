@@ -75,6 +75,9 @@ namespace GhBooster
         /// <summary>【P0-2】运行轮次：每次 RunJob 自增；旧轮次的收尾不允许再写状态。</summary>
         [ScriptIgnore] public int RunSeq;
 
+        /// <summary>【P2-8】非致命警告（如保存目录回退），要一直显示，不能被进度消息覆盖。</summary>
+        public string Warning = "";
+
         public bool IsActive
         {
             get { return Status == JobStatus.Queued || Status == JobStatus.Probing || Status == JobStatus.Downloading; }
@@ -167,7 +170,7 @@ namespace GhBooster
 
 
 
-                DownloadJobState.Downloading(job, "连接 " + eps.Count + " 条线路");
+                DownloadJobState.Downloading(job, string.IsNullOrEmpty(job.Warning) ? "连接 " + eps.Count + " 条线路" : job.Warning);
                 Report(job);
 
                 bool rangeOk = probes.Any(p => p.Ok && p.AcceptRanges);
