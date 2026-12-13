@@ -15,6 +15,9 @@ namespace GhBooster
     /// <summary>P3-6：分片下载（从 DownloadEngine 拆分，行为不变）。</summary>
     internal sealed class ChunkedDownloader
     {
+        /// <summary>单笔读取的停顿上限：超过就判定这条线路卡死，换线重试。</summary>
+        const int ReadStallMs = 20000;
+
         readonly DownloadEngine _engine;
         public ChunkedDownloader(DownloadEngine engine) { _engine = engine; }
 
@@ -322,8 +325,27 @@ namespace GhBooster
                         {
                             while (written < len)
                             {
+                                if (ct.IsCancellationRequested) ct.ThrowIfCancellationRequested();
+
                                 int want = (int)Math.Min(buf.Length, len - written);
-                                int n = await s.ReadAsync(buf, 0, want, ct).ConfigureAwait(false);
+                                Task<int> readTask = s.ReadAsync(buf, 0, want, ct);
+
+                                // .NET Framework 的网络流不保证响应 CancellationToken：
+                                // 连接半死时这笔读会一直挂着，外面 Cancel() 也叫不醒它——
+                                // 用户看到的就是「点暂停没反应」，任务永远停在 Downloading。
+                                // 所以让读和「停顿看门狗」赛跑：真暂停立刻抛 OCE，
+                                // 线路卡住就抛出去换线（响应释放时会把挂着的读一并断掉）。
+                                Task doneTask = await Task.WhenAny(readTask, Task.Delay(ReadStallMs, ct)).ConfigureAwait(false);
+                                if (doneTask != readTask)
+                                {
+                                    // 被抛下的读任务稍后会以异常收尾，这里观察掉，别留 UnobservedTaskException
+                                    readTask.ContinueWith(delegate (Task t) { Exception ignored = t.Exception; },
+                                        TaskContinuationOptions.OnlyOnFaulted);
+                                    ct.ThrowIfCancellationRequested();
+                                    throw new Exception("线路停顿超过 " + (ReadStallMs / 1000) + " 秒，换线重试");
+                                }
+
+                                int n = readTask.Result;
                                 if (n <= 0) break;
                                 // P3：分块写入统一走 ChunkWriter（偏移 + 写入）
                                 ChunkWriterService.WriteAt(fs, start + written, buf, n);

@@ -47,12 +47,39 @@ namespace GhBooster
                 Util.Log("探测 {0,-12} ok={1,-5} len={2,-12} range={3,-5} {4,5}ms {5}",
                     cands[i].Source, p.Ok, p.Length, p.AcceptRanges, p.ElapsedMs, p.Error);
                 if (!p.Ok || p.Length < 0) continue;
+                // 【修复】镜像限流/报错时返回的是 text/html 小页面（如 644 字节错误页），
+                // 被当成文件下载就会把 HTML 存成 exe。探测阶段直接淘汰这类线路。
+                if (IsHtmlErrorPage(cands[i], p))
+                {
+                    Util.Log("探测淘汰 {0}：返回网页错误页（Content-Type={1}, len={2}），不当成文件",
+                        cands[i].Source, p.ContentType, p.Length);
+                    continue;
+                }
                 if (total < 0) total = p.Length;
                 if (dispName == null && !string.IsNullOrEmpty(p.DispositionName)) dispName = p.DispositionName;
                 Endpoint e = new Endpoint();
                 e.Cand = cands[i];
                 eps.Add(e);
             }
+        }
+
+        /// <summary>
+        /// 探测结果是否是「网页错误页」：镜像限流/报错时返回 text/html 的小页面，
+        /// 若当成文件下载会把 HTML 存成 exe。真正的 .html/.htm 下载放行。
+        /// </summary>
+        static bool IsHtmlErrorPage(Candidate cand, ProbeResult p)
+        {
+            if (p == null || !p.Ok) return false;
+            string ct = p.ContentType ?? "";
+            if (ct.IndexOf("text/html", StringComparison.OrdinalIgnoreCase) < 0) return false;
+            string u = cand != null && cand.Url != null ? cand.Url : (p.FinalUrl ?? "");
+            string path = u;
+            int q = path.IndexOf('?');
+            if (q >= 0) path = path.Substring(0, q);
+            if (path.EndsWith(".html", StringComparison.OrdinalIgnoreCase) ||
+                path.EndsWith(".htm", StringComparison.OrdinalIgnoreCase)) return false;
+            // 网页错误页通常很小；大文件不在这里拦（避免误伤正常网页内容）
+            return p.Length >= 0 && p.Length < 16 * 1024;
         }
 
         public static void PrepareSavePath(DownloadJob job, ResolvedUrl resolved, string dispName, ref string saveDir)

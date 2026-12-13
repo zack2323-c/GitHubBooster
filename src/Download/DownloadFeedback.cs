@@ -62,16 +62,18 @@ namespace GhBooster
         public static string SummarizeFailures(List<string> errs)
         {
             if (errs == null || errs.Count == 0) return "未知错误";
-            int notFound = 0, timeout = 0;
+            int notFound = 0, timeout = 0, html = 0;
             foreach (string s in errs)
             {
                 if (s.IndexOf("HTTP 404", StringComparison.Ordinal) >= 0) notFound++;
+                else if (s.IndexOf("网页错误页", StringComparison.Ordinal) >= 0) html++;
                 else if (s.IndexOf("超时", StringComparison.Ordinal) >= 0) timeout++;
             }
-            int other = errs.Count - notFound - timeout;
+            int other = errs.Count - notFound - timeout - html;
             List<string> parts = new List<string>();
             if (notFound > 0) parts.Add(notFound + " 条 404");
             if (timeout > 0) parts.Add(timeout + " 条超时");
+            if (html > 0) parts.Add(html + " 条网页错误页");
             if (other > 0) parts.Add(other + " 条其它错误");
             return errs.Count + " 条线路均失败"
                 + (parts.Count > 0 ? "（" + string.Join("、", parts.ToArray()) + "）" : "")

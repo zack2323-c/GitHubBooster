@@ -80,6 +80,12 @@ namespace GhBooster
                                     Task doneTask = await Task.WhenAny(readTask, Task.Delay(25000, ct)).ConfigureAwait(false);
                                     if (doneTask != readTask)
                                     {
+                                        // 被抛下的读任务稍后会以异常收尾，这里观察掉
+                                        readTask.ContinueWith(delegate (Task t) { Exception ignored = t.Exception; },
+                                            TaskContinuationOptions.OnlyOnFaulted);
+                                        // 暂停优先：网络流不响应 token 时，取消会让这里先醒过来，
+                                        // 别把它当成坏线路再换一条（白丢线路，还报个误导性的超时）
+                                        if (ct.IsCancellationRequested) throw new OperationCanceledException(ct);
                                         // 超时：不等待这个已经挂住的读操作，直接放弃当前线路
                                         throw new TimeoutException("单流超过 25 秒没有收到数据");
                                     }

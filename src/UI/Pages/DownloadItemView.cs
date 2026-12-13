@@ -11,7 +11,7 @@ namespace GhBooster
     public sealed class DownloadItemView : Control
     {
         public DownloadJob Job;
-        Rectangle _btnOpen, _btnCancel, _btnRetry, _btnRemove, _btnPause;
+        Rectangle _btnOpen, _btnCancel, _btnRetry, _btnRemove, _btnPause, _btnPlay;
         int _btnHover = -1;
         readonly List<float> _spark = new List<float>();
 
@@ -43,6 +43,7 @@ namespace GhBooster
             if (_btnRetry != Rectangle.Empty && _btnRetry.Contains(p)) return 2;
             if (_btnRemove != Rectangle.Empty && _btnRemove.Contains(p)) return 3;
             if (_btnPause != Rectangle.Empty && _btnPause.Contains(p)) return 4;
+            if (_btnPlay != Rectangle.Empty && _btnPlay.Contains(p)) return 5;
             return -1;
         }
 
@@ -53,16 +54,17 @@ namespace GhBooster
             else if (b == 0 && Job.Status == JobStatus.Downloading) Util.OpenFolder(Path.GetDirectoryName(Job.SavePath));
             else if (b == 4 && Job.IsActive && Job.Cts != null)
             {
-                Job.PauseRequested = true;
-                CancellationTokenSource cts = Job.Cts;
-                System.Threading.Tasks.Task.Run(delegate { try { cts.Cancel(); } catch { } });
+                // 连点只算一次：暂停请求已经发出，剩下的交给引擎收尾
+                if (!Job.PauseRequested)
+                {
+                    Job.PauseRequested = true;
+                    Job.Message = "正在暂停…";
+                    Invalidate();                     // 立刻把速度位换成「正在暂停…」，别让人以为没点上
+                    CancellationTokenSource cts = Job.Cts;
+                    System.Threading.Tasks.Task.Run(delegate { try { cts.Cancel(); } catch { } });
+                }
             }
-            else if (b == 4 && Job.Status == JobStatus.Paused)
-            {
-                Job.PauseRequested = false;
-                Job.CancelAndDelete = false;
-                ContinueRequested(this, EventArgs.Empty);
-            }
+            else if (b == 5) { Job.PauseRequested = false; ContinueRequested(this, EventArgs.Empty); }
             else if (b == 1 && Job.IsActive && Job.Cts != null)
             {
                 Job.CancelAndDelete = true;
@@ -133,7 +135,7 @@ namespace GhBooster
             int by = Theme.S(11);
             int bx = right;
             _btnOpen = Rectangle.Empty; _btnCancel = Rectangle.Empty; _btnRetry = Rectangle.Empty;
-            _btnRemove = Rectangle.Empty; _btnPause = Rectangle.Empty;
+            _btnRemove = Rectangle.Empty; _btnPause = Rectangle.Empty; _btnPlay = Rectangle.Empty;
 
             if (Job.Status == JobStatus.Completed || Job.Status == JobStatus.Downloading)
             {
@@ -143,6 +145,11 @@ namespace GhBooster
             {
                 bx -= bh + Theme.S(Theme.Tight); _btnPause = new Rectangle(bx, by, bh, bh);
                 bx -= bh + Theme.S(Theme.Tight); _btnCancel = new Rectangle(bx, by, bh, bh);
+            }
+            else if (Job.Status == JobStatus.Paused)
+            {
+                // 暂停后必须还能继续：以前暂停完这一格是空的，点了只能删任务
+                bx -= bh + Theme.S(Theme.Tight); _btnPlay = new Rectangle(bx, by, bh, bh);
             }
             else if (Job.Status == JobStatus.Failed || Job.Status == JobStatus.Canceled)
             {
@@ -166,7 +173,7 @@ namespace GhBooster
             {
                 a = Util.HumanSize(Job.DoneBytes) + " / " + (Job.TotalBytes > 0 ? Util.HumanSize(Job.TotalBytes) : "?");
                 b = Job.TotalBytes > 0 ? (Job.Progress * 100).ToString("0.0") + "%" : "—";
-                c = Util.HumanSpeed(Job.SpeedBps);
+                c = Job.PauseRequested ? "正在暂停…" : Util.HumanSpeed(Job.SpeedBps);
             }
             else if (Job.Status == JobStatus.Completed)
             {
@@ -228,6 +235,7 @@ namespace GhBooster
             if (_btnRemove != Rectangle.Empty) DrawIconBtn(g, _btnRemove, Icons.Kind.Trash, _btnHover == 3, Theme.TextMute);
             if (_btnRetry != Rectangle.Empty) DrawIconBtn(g, _btnRetry, Icons.Kind.Refresh, _btnHover == 2, Theme.Accent);
             if (_btnPause != Rectangle.Empty) DrawIconBtn(g, _btnPause, Icons.Kind.Pause, _btnHover == 4, Theme.TextDim);
+            if (_btnPlay != Rectangle.Empty) DrawIconBtn(g, _btnPlay, Icons.Kind.Play, _btnHover == 5, Theme.Accent);
             if (_btnCancel != Rectangle.Empty) DrawIconBtn(g, _btnCancel, Icons.Kind.Close, _btnHover == 1, Theme.TextDim);
             if (_btnOpen != Rectangle.Empty) DrawIconBtn(g, _btnOpen, Icons.Kind.Folder, _btnHover == 0, Theme.TextDim);
         }
