@@ -453,6 +453,35 @@ namespace GhBooster.Tests
                     eps.Clear();
                     DownloadPipeline.BuildEndpoints(cs, prs, eps, out total, out dn);
                     Check("P4-48 真 .html 下载不被误杀", eps.Count == 1, "eps=" + eps.Count);
+
+                    // 整体异常诊断：全部错误页 / 全部异常小 / 正常
+                    List<Candidate> cs2 = new List<Candidate>();
+                    cs2.Add(new Candidate("https://example.com/a.exe", "m1", true));
+                    cs2.Add(new Candidate("https://example.com/a.exe", "m2", true));
+                    ProbeResult[] prs2 = new ProbeResult[] {
+                        new ProbeResult { Ok = true, Length = 644, ContentType = "text/html" },
+                        new ProbeResult { Ok = true, Length = 512, ContentType = "text/html" }
+                    };
+                    List<Endpoint> eps2 = new List<Endpoint>();
+                    long t2; string d2, note2;
+                    DownloadPipeline.BuildEndpointsEx(cs2, prs2, eps2, out t2, out d2, out note2);
+                    Check("P4-49 全部网页错误页 -> 整体提示", eps2.Count == 0 && !string.IsNullOrEmpty(note2), "note=" + note2);
+
+                    ProbeResult[] prs3 = new ProbeResult[] {
+                        new ProbeResult { Ok = true, Length = 800, ContentType = "application/octet-stream" },
+                        new ProbeResult { Ok = true, Length = 900, ContentType = "application/octet-stream" }
+                    };
+                    eps2.Clear();
+                    DownloadPipeline.BuildEndpointsEx(cs2, prs3, eps2, out t2, out d2, out note2);
+                    Check("P4-50 全部异常小 -> 整体提示", !string.IsNullOrEmpty(note2), "note=" + note2);
+
+                    ProbeResult[] prs4 = new ProbeResult[] {
+                        new ProbeResult { Ok = true, Length = 5 * 1024 * 1024, ContentType = "application/octet-stream" },
+                        new ProbeResult { Ok = true, Length = 5 * 1024 * 1024, ContentType = "application/octet-stream" }
+                    };
+                    eps2.Clear();
+                    DownloadPipeline.BuildEndpointsEx(cs2, prs4, eps2, out t2, out d2, out note2);
+                    Check("P4-51 正常大小 -> 无整体提示", eps2.Count == 2 && string.IsNullOrEmpty(note2), "note=" + note2);
                 }
                 Check("P4-43 看门狗传入 wasSystemProxy", SourceContains("UI", "AppLifecycleHost.cs", "OnProxyDied(wasSystemProxy)"));
                 Check("P4-22 空闲阈值默认（隧道 60 / HTTP 120）", text.Contains("TunnelIdleMs = 60000") && text.Contains("HttpIdleMs = 120000"), "源码未找到 TunnelIdleMs/HttpIdleMs 默认值");

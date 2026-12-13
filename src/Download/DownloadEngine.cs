@@ -121,9 +121,17 @@ namespace GhBooster
                 List<Endpoint> eps = new List<Endpoint>();
                 long total = -1;
                 string dispName = null;
-                DownloadPipeline.BuildEndpoints(cands, probes, eps, out total, out dispName);
+                string probeNote;
+                DownloadPipeline.BuildEndpointsEx(cands, probes, eps, out total, out dispName, out probeNote);
 
                 DownloadPipeline.PrepareSavePath(job, resolved, dispName, ref saveDir);
+
+                if (eps.Count == 0 && !string.IsNullOrEmpty(probeNote))
+                {
+                    // 探明确认出「全部网页错误页 / 全部异常小」：盲试只会把错误页存成文件，直接失败
+                    Fail(job, probeNote);
+                    return;
+                }
 
                 if (eps.Count == 0)
                 {

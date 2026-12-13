@@ -38,8 +38,25 @@ namespace GhBooster
 
         public static void BuildEndpoints(List<Candidate> cands, ProbeResult[] probes, List<Endpoint> eps, out long total, out string dispName)
         {
+            string note;
+            BuildEndpointsEx(cands, probes, eps, out total, out dispName, out note);
+        }
+
+        /// <summary>
+        /// 构建端点，并给出「整体异常」诊断：
+        ///   - 所有成功响应都是网页错误页 → 提示镜像限流/需要登录；
+        ///   - 所有成功响应都异常小（&lt; 16KB）→ 提示可能不是目标文件。
+        /// note 非空表示探测阶段就该放弃，不要再盲试。
+        /// </summary>
+        public static void BuildEndpointsEx(List<Candidate> cands, ProbeResult[] probes, List<Endpoint> eps,
+                                            out long total, out string dispName, out string note)
+        {
             total = -1;
             dispName = null;
+            note = null;
+            int okCount = 0, htmlCount = 0, tinyCount = 0;
+            const long TinyBytes = 16 * 1024;
+
             for (int i = 0; i < probes.Length; i++)
             {
                 ProbeResult p = probes[i];
@@ -47,20 +64,28 @@ namespace GhBooster
                 Util.Log("探测 {0,-12} ok={1,-5} len={2,-12} range={3,-5} {4,5}ms {5}",
                     cands[i].Source, p.Ok, p.Length, p.AcceptRanges, p.ElapsedMs, p.Error);
                 if (!p.Ok || p.Length < 0) continue;
+                okCount++;
                 // 【修复】镜像限流/报错时返回的是 text/html 小页面（如 644 字节错误页），
                 // 被当成文件下载就会把 HTML 存成 exe。探测阶段直接淘汰这类线路。
                 if (IsHtmlErrorPage(cands[i], p))
                 {
+                    htmlCount++;
                     Util.Log("探测淘汰 {0}：返回网页错误页（Content-Type={1}, len={2}），不当成文件",
                         cands[i].Source, p.ContentType, p.Length);
                     continue;
                 }
+                if (p.Length < TinyBytes) tinyCount++;
                 if (total < 0) total = p.Length;
                 if (dispName == null && !string.IsNullOrEmpty(p.DispositionName)) dispName = p.DispositionName;
                 Endpoint e = new Endpoint();
                 e.Cand = cands[i];
                 eps.Add(e);
             }
+
+            if (okCount > 0 && htmlCount == okCount)
+                note = "所有线路都返回网页错误页（镜像可能限流或需要登录），已停止下载";
+            else if (okCount > 0 && tinyCount == okCount && tinyCount > 0)
+                note = "所有线路返回的内容都异常小（< 16KB），可能不是目标文件，已停止下载";
         }
 
         /// <summary>
