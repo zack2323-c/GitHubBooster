@@ -77,7 +77,9 @@ namespace GhBooster
         {
             int n = 0;
             foreach (Task<ProbeResult> t in tasks)
-                if (t.Status == TaskStatus.RanToCompletion && t.Result != null && t.Result.Ok && t.Result.Length > 0) n++;
+                // 【P3】只看 Ok：全是 chunked（len=-1）的镜像也要能凑够「3 条可用」提前继续，
+                // 错误页由后面的 BuildEndpointsEx 把关。
+                if (t.Status == TaskStatus.RanToCompletion && t.Result != null && t.Result.Ok) n++;
             return n;
         }
     }

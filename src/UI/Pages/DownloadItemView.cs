@@ -117,6 +117,12 @@ namespace GhBooster
             }
         }
 
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) { try { _tip.Dispose(); } catch { } }
+            base.Dispose(disposing);
+        }
+
         protected override void OnMouseHover(EventArgs e)
         {
             base.OnMouseHover(e);

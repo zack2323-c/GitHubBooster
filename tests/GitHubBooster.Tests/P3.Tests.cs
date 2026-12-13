@@ -245,30 +245,31 @@ namespace GhBooster.Tests
                 System.IO.File.WriteAllBytes(part1, data);
                 string target1 = System.IO.Path.Combine(dir, "a.zip");
                 string gotSha;
-                string err1 = FileFinalizerService.Finalize(part1, target1, data.Length, null, null, out gotSha);
+                bool wc;
+                string err1 = FileFinalizerService.Finalize(part1, target1, data.Length, null, null, out gotSha, out wc);
                 Check("收尾: 正常成功", err1 == "" && gotSha == sha && System.IO.File.Exists(target1) && !System.IO.File.Exists(part1), err1);
 
                 string part2 = System.IO.Path.Combine(dir, "b.zip.part");
                 System.IO.File.WriteAllBytes(part2, data);
-                string err2 = FileFinalizerService.Finalize(part2, System.IO.Path.Combine(dir, "b.zip"), data.Length + 5, null, null, out gotSha);
+                string err2 = FileFinalizerService.Finalize(part2, System.IO.Path.Combine(dir, "b.zip"), data.Length + 5, null, null, out gotSha, out wc);
                 Check("收尾: 大小不匹配失败", err2.Contains("文件大小不完整"), err2);
 
                 string part3 = System.IO.Path.Combine(dir, "c.zip.part");
                 System.IO.File.WriteAllBytes(part3, data);
                 string zeros = new string('0', 64);
-                string err3 = FileFinalizerService.Finalize(part3, System.IO.Path.Combine(dir, "c.zip"), data.Length, zeros, null, out gotSha);
+                string err3 = FileFinalizerService.Finalize(part3, System.IO.Path.Combine(dir, "c.zip"), data.Length, zeros, null, out gotSha, out wc);
                 Check("收尾: SHA 不匹配失败", err3.Contains("SHA256 不匹配"), err3);
 
                 string part4 = System.IO.Path.Combine(dir, "d.zip.part");
                 System.IO.File.WriteAllBytes(part4, data);
-                string err4 = FileFinalizerService.Finalize(part4, System.IO.Path.Combine(dir, "d.zip"), data.Length, sha, null, out gotSha);
+                string err4 = FileFinalizerService.Finalize(part4, System.IO.Path.Combine(dir, "d.zip"), data.Length, sha, null, out gotSha, out wc);
                 Check("收尾: SHA 匹配成功", err4 == "" && gotSha == sha, err4);
 
                 string part5 = System.IO.Path.Combine(dir, "e.zip.part");
                 System.IO.File.WriteAllBytes(part5, data);
                 bool progress = false;
                 FileFinalizerService.Finalize(part5, System.IO.Path.Combine(dir, "e.zip"), data.Length, null,
-                    delegate (string m) { progress = m.Contains("SHA256"); }, out gotSha);
+                    delegate (string m) { progress = m.Contains("SHA256"); }, out gotSha, out wc);
                 Check("收尾: 进度回调", progress);
 
                 FileFinalizerService.ResetToDefault();

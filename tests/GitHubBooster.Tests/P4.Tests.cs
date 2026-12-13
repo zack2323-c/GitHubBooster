@@ -521,6 +521,14 @@ namespace GhBooster.Tests
                     List<Endpoint> ed = new List<Endpoint>();
                     DownloadPipeline.BuildEndpointsEx(cd, pd, ed, out ta, out da, out na);
                     Check("P4-55 C1 559B 错误页剔除、total 未知", ed.Count == 1 && ta == -1, "eps=" + ed.Count + " total=" + ta);
+
+                    // F1: 10KB tool.zip（release 资产，application/zip）不应被当错误页
+                    List<Candidate> cf = new List<Candidate>();
+                    cf.Add(new Candidate("https://example.com/releases/download/v1/tool.zip", "rel", true));
+                    ProbeResult[] pf = new ProbeResult[] { new ProbeResult { Ok = true, Length = 10 * 1024, ContentType = "application/zip" } };
+                    List<Endpoint> ef = new List<Endpoint>();
+                    DownloadPipeline.BuildEndpointsEx(cf, pf, ef, out ta, out da, out na);
+                    Check("P4-56 F1 小体积 release 资产不被当错误页", ef.Count == 1 && string.IsNullOrEmpty(na), "eps=" + ef.Count + " note=" + na);
                 }
                 Check("P4-43 看门狗传入 wasSystemProxy", SourceContains("UI", "AppLifecycleHost.cs", "OnProxyDied(wasSystemProxy)"));
                 Check("P4-22 空闲阈值默认（隧道 60 / HTTP 120）", text.Contains("TunnelIdleMs = 60000") && text.Contains("HttpIdleMs = 120000"), "源码未找到 TunnelIdleMs/HttpIdleMs 默认值");

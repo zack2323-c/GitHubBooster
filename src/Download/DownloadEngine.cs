@@ -78,6 +78,9 @@ namespace GhBooster
         /// <summary>【P2-8】非致命警告（如保存目录回退），要一直显示，不能被进度消息覆盖。</summary>
         public string Warning = "";
 
+        /// <summary>【P3】正在收尾（SHA256 + 落盘），退出等待用；不要靠消息文案判断。</summary>
+        [ScriptIgnore] public bool Finalizing;
+
         public bool IsActive
         {
             get { return Status == JobStatus.Queued || Status == JobStatus.Probing || Status == JobStatus.Downloading; }
@@ -308,23 +311,29 @@ namespace GhBooster
                 }
 
                 string sha;
-                // 【P1-6】SHA256 计算耗时期间用户可能点了删除：落盘前再查一次
-                string err = FileFinalizerService.Finalize(partPath, job.SavePath, job.TotalBytes,
-                    job.ExpectedSha256,
-                    delegate (string msg) { job.Message = msg; Report(job); },
-                    out sha,
-                    delegate { return job.Cancelled || job.RunSeq != mySeq; });
-                if (!string.IsNullOrEmpty(err))
+                bool wasCancelled;
+                job.Finalizing = true;
+                try
                 {
-                    // 【P2-6】收尾被取消（新一轮接手/用户删除）不是失败，别写 Failed 状态
-                    if (err == "任务已取消，未落盘")
+                    // 【P1-6】SHA256 计算耗时期间用户可能点了删除：落盘前再查一次
+                    string err = FileFinalizerService.Finalize(partPath, job.SavePath, job.TotalBytes,
+                        job.ExpectedSha256,
+                        delegate (string msg) { job.Message = msg; Report(job); },
+                        out sha, out wasCancelled,
+                        delegate { return job.Cancelled || job.RunSeq != mySeq; });
+                    if (!string.IsNullOrEmpty(err))
                     {
-                        Util.Log("收尾已取消，不写失败状态：" + job.FileName);
+                        // 【P2-6】收尾被取消（新一轮接手/用户删除）不是失败，别写 Failed 状态
+                        if (wasCancelled)
+                        {
+                            Util.Log("收尾已取消，不写失败状态：" + job.FileName);
+                            return false;
+                        }
+                        Fail(job, err);
                         return false;
                     }
-                    Fail(job, err);
-                    return false;
                 }
+                finally { job.Finalizing = false; }
                 job.Sha256 = sha;
 
                 try { File.Delete(job.SavePath + ".ghdl"); } catch { }

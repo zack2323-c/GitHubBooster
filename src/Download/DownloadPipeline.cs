@@ -74,9 +74,9 @@ namespace GhBooster
                 // 【修正】tiny 规则只对 release 资产生效：README.md（text/plain）、3KB 的 zip
                 // 都是合法小文件，不能因为「小」就判定失败。
                 if (p.Length < 0) hasUnknownLength = true;
-                if (p.Length >= 0 && p.Length < TinyBytes && IsReleaseAssetUrl(cands[i])) tinyCount++;
+                if (IsTinyErrorCandidate(cands[i], p)) tinyCount++;
                 // 【C1】tiny 端点不参与 total：一个 559B 错误页不能代表文件总长
-                if (p.Length >= 0 && !(p.Length < TinyBytes && IsReleaseAssetUrl(cands[i])))
+                if (p.Length >= 0 && !IsTinyErrorCandidate(cands[i], p))
                 {
                     int cnt;
                     lengthCounts[p.Length] = lengthCounts.TryGetValue(p.Length, out cnt) ? cnt + 1 : 1;
@@ -111,9 +111,9 @@ namespace GhBooster
                         cands[i].Source, p.ContentType, p.Length);
                     continue;
                 }
-                // 【C1】release 资产返回 <16KB：几乎一定是错误页，剔除；
+                // 【C1】release 资产返回 <16KB 的文本/json：几乎一定是错误页，剔除；
                 // len=-1 的线路保留（它可能才是真正的大文件）。
-                if (p.Length >= 0 && p.Length < TinyBytes && IsReleaseAssetUrl(cands[i]))
+                if (IsTinyErrorCandidate(cands[i], p))
                 {
                     Util.Log("探测淘汰 {0}：release 资产只有 {1} 字节，疑似错误页", cands[i].Source, p.Length);
                     continue;
@@ -136,6 +136,20 @@ namespace GhBooster
         {
             string u = cand != null && cand.Url != null ? cand.Url : "";
             return u.IndexOf("/releases/download/", StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
+        /// <summary>
+        /// 是否是「极小错误页」候选：release 资产 + &lt;16KB + 文本/json。
+        /// 【F1】不能只看 URL 和大小：release 里挂 10KB 的 tool.zip 是合法附件，必须放行。
+        /// </summary>
+        static bool IsTinyErrorCandidate(Candidate cand, ProbeResult p)
+        {
+            if (p == null || !p.Ok) return false;
+            if (p.Length < 0 || p.Length >= 16 * 1024) return false;
+            if (!IsReleaseAssetUrl(cand)) return false;
+            string ct = p.ContentType ?? "";
+            return ct.StartsWith("text/", StringComparison.OrdinalIgnoreCase) ||
+                   ct.IndexOf("json", StringComparison.OrdinalIgnoreCase) >= 0;
         }
 
         /// <summary>URL 是否以 .html/.htm 结尾（用户明确要下的网页文件，不是错误页）。</summary>

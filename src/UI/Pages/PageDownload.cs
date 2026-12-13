@@ -429,7 +429,8 @@ namespace GhBooster
                 foreach (DownloadJob j in Jobs)
                 {
                     if (j == null) continue;
-                    if (j.IsActive || (j.Message != null && (j.Message.IndexOf("SHA256") >= 0 || j.Message.IndexOf("保存") >= 0)))
+                    // 【P3】用最终状态标记判断，不再匹配「保存」文案（保存失败的历史任务会让每次退出都白等 5 秒）
+                    if (j.IsActive || j.Finalizing)
                     { anyActive = true; break; }
                 }
                 if (!anyActive) break;
