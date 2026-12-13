@@ -72,6 +72,9 @@ namespace GhBooster
         /// <summary>【P1-10】用户已删除该任务：引擎看到这个标记就不再落盘</summary>
         [ScriptIgnore] public bool Cancelled;
 
+        /// <summary>【P0-2】运行轮次：每次 RunJob 自增；旧轮次的收尾不允许再写状态。</summary>
+        [ScriptIgnore] public int RunSeq;
+
         public bool IsActive
         {
             get { return Status == JobStatus.Queued || Status == JobStatus.Probing || Status == JobStatus.Downloading; }
@@ -104,6 +107,7 @@ namespace GhBooster
         {
             job.Watch.Restart();
             job.NormalizedUrl = resolved.Normalized;
+            int mySeq = job.RunSeq;   // 本轮轮次：旧引擎的收尾不允许再改状态
             try
             {
                 DownloadJobState.Probing(job, "探测线路…");
@@ -155,7 +159,7 @@ namespace GhBooster
                         e2.Cand = blind[i];
                         eps.Add(e2);
                     }
-                    await SingleStreamAsync(job, eps, ct).ConfigureAwait(false);
+                    await SingleStreamAsync(job, eps, ct, mySeq).ConfigureAwait(false);
                     return;
                 }
 
@@ -169,15 +173,16 @@ namespace GhBooster
                 bool rangeOk = probes.Any(p => p.Ok && p.AcceptRanges);
                 if (!rangeOk || total <= 2 * 1024 * 1024)
                 {
-                    await SingleStreamAsync(job, eps, ct).ConfigureAwait(false);
+                    await SingleStreamAsync(job, eps, ct, mySeq).ConfigureAwait(false);
                     return;
                 }
 
                 long chunk = PickChunkSize(total);
-                await ChunkedAsync(job, eps, total, chunk, connections, ct).ConfigureAwait(false);
+                await ChunkedAsync(job, eps, total, chunk, connections, ct, mySeq).ConfigureAwait(false);
             }
             catch (OperationCanceledException)
             {
+                if (job.RunSeq != mySeq) { Util.Log("旧一轮引擎的取消收尾已忽略：" + job.FileName); return; }
                 if (job.PauseRequested)
                 {
                     DownloadJobState.Paused(job, "已暂停，点继续从断点恢复");
@@ -200,6 +205,7 @@ namespace GhBooster
             }
             catch (Exception ex)
             {
+                if (job.RunSeq != mySeq) { Util.Log("旧一轮引擎的失败收尾已忽略：" + job.FileName); return; }
                 DownloadJobState.Failed(job, null);
 
                 // 把"访问被拒绝"翻译成人话，并指出是哪个目录
@@ -263,17 +269,17 @@ namespace GhBooster
         internal static void EnsureSuccess(HttpResponseMessage resp, string source) { DownloadPaths.EnsureSuccess(resp, source); }
         static long PickChunkSize(long total) { return DownloadPaths.PickChunkSize(total); }
 
-        async Task ChunkedAsync(DownloadJob job, List<Endpoint> eps, long total, long chunk, int conns, CancellationToken ct)
+        async Task ChunkedAsync(DownloadJob job, List<Endpoint> eps, long total, long chunk, int conns, CancellationToken ct, int mySeq)
         {
-            await _chunked.RunAsync(job, eps, total, chunk, conns, ct).ConfigureAwait(false);
+            await _chunked.RunAsync(job, eps, total, chunk, conns, ct, mySeq).ConfigureAwait(false);
         }
 
-        async Task SingleStreamAsync(DownloadJob job, List<Endpoint> eps, CancellationToken ct)
+        async Task SingleStreamAsync(DownloadJob job, List<Endpoint> eps, CancellationToken ct, int mySeq)
         {
-            await _stream.RunAsync(job, eps, ct).ConfigureAwait(false);
+            await _stream.RunAsync(job, eps, ct, mySeq).ConfigureAwait(false);
         }
 
-        internal void FinalizeFile(DownloadJob job, string partPath)
+        internal void FinalizeFile(DownloadJob job, string partPath, int mySeq)
         {
             try
             {
@@ -284,12 +290,20 @@ namespace GhBooster
                     try { if (File.Exists(partPath)) File.Delete(partPath); } catch { }
                     return;
                 }
+                // 【P0-2】旧一轮引擎的收尾（新引擎已接手）不允许落盘/改状态
+                if (job.RunSeq != mySeq)
+                {
+                    Util.Log("旧一轮引擎的收尾已忽略（任务已被新一轮接手）：" + job.FileName);
+                    return;
+                }
 
                 string sha;
+                // 【P1-6】SHA256 计算耗时期间用户可能点了删除：落盘前再查一次
                 string err = FileFinalizerService.Finalize(partPath, job.SavePath, job.TotalBytes,
                     job.ExpectedSha256,
                     delegate (string msg) { job.Message = msg; Report(job); },
-                    out sha);
+                    out sha,
+                    delegate { return job.Cancelled || job.RunSeq != mySeq; });
                 if (!string.IsNullOrEmpty(err))
                 {
                     Fail(job, err);

@@ -17,7 +17,7 @@ namespace GhBooster
         /// onProgress 用于报告「正在校验 SHA256…」之类中间状态（可空）。
         /// </summary>
         string Finalize(string partPath, string savePath, long totalBytes, string expectedSha256,
-                        Action<string> onProgress, out string sha256);
+                        Action<string> onProgress, out string sha256, Func<bool> cancelled = null);
     }
 
     public sealed class FileFinalizer : IFileFinalizer
@@ -25,7 +25,7 @@ namespace GhBooster
         public static readonly FileFinalizer Instance = new FileFinalizer();
 
         public string Finalize(string partPath, string savePath, long totalBytes, string expectedSha256,
-                               Action<string> onProgress, out string sha256)
+                               Action<string> onProgress, out string sha256, Func<bool> cancelled = null)
         {
             sha256 = "";
             try
@@ -60,6 +60,13 @@ namespace GhBooster
                     // 算哈希失败不影响完成状态（与原实现一致）
                     Util.Log("计算 SHA256 失败（不影响完成状态）: " + hex.Message);
                     sha256 = "";
+                }
+
+                // 【P1-6】SHA256 期间用户可能删除任务/新一轮已接手：Move 之前最后确认一次
+                if (cancelled != null && cancelled())
+                {
+                    Util.Log("收尾已取消，跳过落盘：" + savePath);
+                    return "任务已取消，未落盘";
                 }
 
                 // 3) 原子替换：先把 .part 改到临时名，再 File.Replace / Move；任一步失败旧文件都还在
@@ -108,9 +115,9 @@ namespace GhBooster
         }
 
         public static string Finalize(string partPath, string savePath, long totalBytes, string expectedSha256,
-                                      Action<string> onProgress, out string sha256)
+                                      Action<string> onProgress, out string sha256, Func<bool> cancelled = null)
         {
-            return _current.Finalize(partPath, savePath, totalBytes, expectedSha256, onProgress, out sha256);
+            return _current.Finalize(partPath, savePath, totalBytes, expectedSha256, onProgress, out sha256, cancelled);
         }
 
         public static void ResetToDefault() { _current = FileFinalizer.Instance; }

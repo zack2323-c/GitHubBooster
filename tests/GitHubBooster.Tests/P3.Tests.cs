@@ -399,6 +399,29 @@ namespace GhBooster.Tests
             DownloadJobState.Canceled(j3, "取消");
             DownloadJobState.Downloading(j3, "非法");
             Check("状态机：Canceled→Downloading 被拒绝", j3.Status == JobStatus.Canceled);
+            // 【P1-3】终态成功是权威：Failed/Canceled/Queued 都应允许走到 Completed
+            Check("状态机：Failed→Completed 允许", DownloadJobState.CanTransit(JobStatus.Failed, JobStatus.Completed));
+            Check("状态机：Canceled→Completed 允许", DownloadJobState.CanTransit(JobStatus.Canceled, JobStatus.Completed));
+            Check("状态机：Queued→Completed 允许", DownloadJobState.CanTransit(JobStatus.Queued, JobStatus.Completed));
+
+            // 【P0-2】旧轮次引擎的收尾必须被忽略（RunSeq 校验）
+            string dir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "ghb_runseq_" + Guid.NewGuid().ToString("N").Substring(0, 6));
+            System.IO.Directory.CreateDirectory(dir);
+            try
+            {
+                DownloadJob seqJob = new DownloadJob();
+                seqJob.RunSeq = 5;
+                seqJob.SavePath = System.IO.Path.Combine(dir, "x.bin");
+                string seqPart = seqJob.SavePath + ".part";
+                System.IO.File.WriteAllBytes(seqPart, new byte[] { 1, 2, 3 });
+                DownloadEngine seqEng = new DownloadEngine();
+                seqEng.FinalizeFile(seqJob, seqPart, 4);   // mySeq=4，旧轮次
+                Check("P0-2 旧轮次收尾被忽略（不落盘）", System.IO.File.Exists(seqPart) && !System.IO.File.Exists(seqJob.SavePath));
+
+                seqEng.FinalizeFile(seqJob, seqPart, 5);   // mySeq=5，本轮
+                Check("P0-2 本轮收尾正常落盘", System.IO.File.Exists(seqJob.SavePath));
+            }
+            finally { try { System.IO.Directory.Delete(dir, true); } catch { } }
         }
 
         // ---------- P3：SwitchOn 同步（问题 1 回归，源码级） ----------

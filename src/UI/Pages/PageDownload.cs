@@ -290,6 +290,14 @@ namespace GhBooster
             DownloadMode mode = (DownloadMode)Math.Max(0, Math.Min(2, _main.Settings.DownloadLineMode));
             // 规格：IP 加速模式强制单连接（镜像才允许并发分摊）
             if (mode == DownloadMode.IpOnly) conns = 1;
+
+            // 【修复】同一个任务只允许一个引擎在跑。
+            // 以前这里直接 new 一个 CTS，重入时（连点「继续」/重复触发）旧引擎不会被取消，
+            // 两个引擎并发写同一个 .part，还同时往 job.DoneBytes 里累加，
+            // 界面就会出现「92.8 MB / 88.6 MB、100% 却还在下载」的假进度。
+            job.RunSeq++;   // 【P0-2】新轮次：旧引擎的收尾将按 RunSeq 被忽略
+            CancellationTokenSource prev = job.Cts;
+            if (prev != null) { try { prev.Cancel(); } catch { } }
             job.Cts = new CancellationTokenSource();
             CancellationToken ct = job.Cts.Token;
             System.Threading.Tasks.Task.Run(async delegate
@@ -321,9 +329,10 @@ namespace GhBooster
             List<string> targets = new List<string>();
             if (!string.IsNullOrEmpty(job.SavePath))
             {
+                // 【P1-5】× 只删未完成的临时文件；已下载的成品必须由用户显式确认后才能删，
+                // 否则误点一下就把下好的大文件删了。
                 targets.Add(job.SavePath + ".part");
                 targets.Add(job.SavePath + ".ghdl");
-                targets.Add(job.SavePath);
             }
 
             foreach (string p in targets)
@@ -357,12 +366,13 @@ namespace GhBooster
         void ContinueJob(DownloadItemView item)
         {
             DownloadJob job = item.Job;
+            if (job.IsActive) return;   // 已经在跑了（连点播放键），别再起第二个引擎
             job.PauseRequested = false;
             job.CancelAndDelete = false;
             job.Error = "";
             DownloadJobState.Queued(job, null);
             job.Message = "继续下载…";
-            job.Cts = new CancellationTokenSource();
+            // 【P0-1】不要在这里提前换 CTS：RunJob 需要拿到真正的旧 CTS 才能取消旧引擎
             RunJob(job);
         }
 
@@ -380,6 +390,7 @@ namespace GhBooster
             job.NormalizedUrl = old.NormalizedUrl;
             job.FileName = old.FileName;
             job.SavePath = old.SavePath;
+            job.Resolved = old.Resolved;   // 【P1-4】复用解析结果，避免仓库页重试时下成 HTML
             job.Cts = new CancellationTokenSource();
             Jobs.Remove(old);
             Jobs.Add(job);

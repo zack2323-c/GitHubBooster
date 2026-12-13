@@ -15,7 +15,7 @@ namespace GhBooster
         readonly DownloadEngine _engine;
         public StreamDownloader(DownloadEngine engine) { _engine = engine; }
 
-        public async Task RunAsync(DownloadJob job, List<Endpoint> eps, CancellationToken ct)
+        public async Task RunAsync(DownloadJob job, List<Endpoint> eps, CancellationToken ct, int mySeq)
         {
             string partPath = job.SavePath + ".part";
             List<string> errs = new List<string>();
@@ -24,12 +24,20 @@ namespace GhBooster
                 long resumeFrom = 0;
                 try
                 {
-                    // 续传前必须确认断点可信（.ghdl 存在且 URL 一致）。
-                    // 否则「来路不明的 .part」会被当作续传起点，拼出长度正确但内容错误的文件。
-                    if (DownloadEngine.CanTrustResume(job.SavePath, job.NormalizedUrl) && File.Exists(partPath))
-                        resumeFrom = new FileInfo(partPath).Length;
-                    else if (File.Exists(partPath))
-                        Util.Log("单流：.part 残片不可信（无 .ghdl 或 URL 不符），从头下载");
+                    // 续传前必须确认断点可信（.ghdl 存在、URL 一致，且必须是「单流」断点）。
+                    //
+                    // 分片下载会把 .part 预分配成总长度（EnsureFileSize），所以分片残留的
+                    // .part 长度 = 文件总长。若单流把它当续传起点，就会从 EOF 开始请求，
+                    // 轻则白跑一趟，重则拼出一个「长度正确、内容全空」的假成品。
+                    // 分片断点只允许分片自己（按 done 列表）续传，单流必须从头来。
+                    if (File.Exists(partPath))
+                    {
+                        Sidecar sc = SidecarStore.Load(job.SavePath + ".ghdl");
+                        bool trusted = sc != null && sc.chunk == -1 &&
+                                       string.Equals(sc.url, job.NormalizedUrl, StringComparison.OrdinalIgnoreCase);
+                        if (trusted) resumeFrom = new FileInfo(partPath).Length;
+                        else Util.Log("单流：.part 残片不可信（不是单流断点或 URL 不符），从头下载");
+                    }
 
                     using (HttpRequestMessage req = DownloadEngine.BuildGetRequest(e.Cand.Url, resumeFrom > 0 ? resumeFrom : -1, -1))
                     {
@@ -56,6 +64,8 @@ namespace GhBooster
                             FileMode mode = resumeFrom > 0 && resp.StatusCode == HttpStatusCode.PartialContent
                                 ? FileMode.Append : FileMode.Create;
                             if (mode == FileMode.Create) { resumeFrom = 0; job.DoneBytes = 0; }
+                            else { job.DoneBytes = resumeFrom; }
+                            if (job.TotalBytes > 0) job.Progress = Math.Min(1.0, (double)job.DoneBytes / job.TotalBytes);
                             DownloadJobState.Downloading(job, null);
 
                             // 【P1-04】单流也写 .ghdl，否则暂停/继续时断点不可信，
@@ -111,7 +121,7 @@ namespace GhBooster
                             }
                         }
                     }
-                    _engine.FinalizeFile(job, partPath);
+                    _engine.FinalizeFile(job, partPath, mySeq);
                     DownloadFeedback.MarkMirror(e.Cand.Source, true);
                     return;
                 }

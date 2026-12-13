@@ -21,7 +21,7 @@ namespace GhBooster
         readonly DownloadEngine _engine;
         public ChunkedDownloader(DownloadEngine engine) { _engine = engine; }
 
-        public async Task RunAsync(DownloadJob job, List<Endpoint> eps, long total, long chunk, int conns, CancellationToken ct)
+        public async Task RunAsync(DownloadJob job, List<Endpoint> eps, long total, long chunk, int conns, CancellationToken ct, int mySeq)
         {
             string partPath = job.SavePath + ".part";
             string sidecarPath = job.SavePath + ".ghdl";
@@ -263,7 +263,7 @@ namespace GhBooster
                 return;
             }
             job.DoneBytes = total;
-            _engine.FinalizeFile(job, partPath);
+            _engine.FinalizeFile(job, partPath, mySeq);
         }
 
         async Task DownloadBlockAsync(FileStream fs, Candidate c, long start, long len, DownloadJob job, CancellationToken ct)

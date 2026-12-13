@@ -12,14 +12,14 @@ namespace GhBooster
     {
         static readonly Dictionary<JobStatus, JobStatus[]> Allowed = new Dictionary<JobStatus, JobStatus[]>
         {
-            { JobStatus.Queued,      new[] { JobStatus.Probing, JobStatus.Downloading, JobStatus.Paused, JobStatus.Failed, JobStatus.Canceled } },
+            { JobStatus.Queued,      new[] { JobStatus.Probing, JobStatus.Downloading, JobStatus.Paused, JobStatus.Failed, JobStatus.Canceled, JobStatus.Completed } },
             { JobStatus.Probing,     new[] { JobStatus.Downloading, JobStatus.Paused, JobStatus.Failed, JobStatus.Canceled } },
             { JobStatus.Downloading, new[] { JobStatus.Paused, JobStatus.Completed, JobStatus.Failed, JobStatus.Canceled } },
             { JobStatus.Paused,      new[] { JobStatus.Downloading, JobStatus.Queued, JobStatus.Failed, JobStatus.Canceled } },
             { JobStatus.Completed,   new JobStatus[0] },
             // 失败/取消后允许重试（回到 Queued）
-            { JobStatus.Failed,      new[] { JobStatus.Queued, JobStatus.Probing, JobStatus.Downloading } },
-            { JobStatus.Canceled,    new[] { JobStatus.Queued, JobStatus.Failed } },
+            { JobStatus.Failed,      new[] { JobStatus.Queued, JobStatus.Probing, JobStatus.Downloading, JobStatus.Completed } },
+            { JobStatus.Canceled,    new[] { JobStatus.Queued, JobStatus.Failed, JobStatus.Completed } },
         };
 
         public static bool IsTerminal(JobStatus s)
