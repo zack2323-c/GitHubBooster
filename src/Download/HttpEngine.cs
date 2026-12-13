@@ -20,6 +20,8 @@ namespace GhBooster
         public string FinalUrl;
         public string Error;
         public long ElapsedMs;
+        /// <summary>【吞吐】探测时读 256KB 样本测出的字节/秒；0 表示没测出来（读超时/空响应）。</summary>
+        public double SpeedBps;
     }
 
     public static class HttpEngine
@@ -123,7 +125,8 @@ namespace GhBooster
                 HttpClient c = _probeClient ?? NewClient(timeoutSec);
                 using (HttpRequestMessage req = new HttpRequestMessage(HttpMethod.Get, url))
                 {
-                    req.Headers.Range = new RangeHeaderValue(0, 0);
+                    // 【吞吐】探测不再只取 1 字节：拉 256KB 样本，既能拿总长也能测吞吐
+                    req.Headers.Range = new RangeHeaderValue(0, 256 * 1024 - 1);
                     req.Headers.TryAddWithoutValidation("Accept-Encoding", "identity");
                     using (HttpResponseMessage resp = await c.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false))
                     {
@@ -151,6 +154,29 @@ namespace GhBooster
                         ContentDispositionHeaderValue cd = resp.Content.Headers.ContentDisposition;
                         if (cd != null && !string.IsNullOrEmpty(cd.FileName))
                             pr.DispositionName = cd.FileName.Trim('"');
+
+                        // 【吞吐】读 256KB 样本计时；读超时/出错不影响 Ok，只是没有速度数据
+                        try
+                        {
+                            DateTime t1 = DateTime.UtcNow;
+                            long got = 0;
+                            using (Stream s = await resp.Content.ReadAsStreamAsync().ConfigureAwait(false))
+                            {
+                                byte[] buf = new byte[16384];
+                                while (got < 256 * 1024)
+                                {
+                                    Task<int> readTask = s.ReadAsync(buf, 0, buf.Length, ct);
+                                    Task done = await Task.WhenAny(readTask, Task.Delay(3000, ct)).ConfigureAwait(false);
+                                    if (done != readTask) break;
+                                    int n = readTask.Result;
+                                    if (n <= 0) break;
+                                    got += n;
+                                }
+                            }
+                            double readMs = (DateTime.UtcNow - t1).TotalMilliseconds;
+                            if (got > 0 && readMs > 0) pr.SpeedBps = got * 1000.0 / readMs;
+                        }
+                        catch { }
                     }
                 }
             }

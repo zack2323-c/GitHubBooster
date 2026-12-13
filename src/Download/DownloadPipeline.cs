@@ -68,8 +68,9 @@ namespace GhBooster
             {
                 ProbeResult p = probes[i];
                 if (p == null) continue;
-                Util.Log("探测 {0,-12} ok={1,-5} len={2,-12} range={3,-5} {4,5}ms {5}",
-                    cands[i].Source, p.Ok, p.Length, p.AcceptRanges, p.ElapsedMs, p.Error);
+                Util.Log("探测 {0,-12} ok={1,-5} len={2,-12} range={3,-5} {4,5}ms {5,6}KB/s {7}",
+                    cands[i].Source, p.Ok, p.Length, p.AcceptRanges, p.ElapsedMs,
+                    p.SpeedBps > 0 ? (p.SpeedBps / 1024.0) : 0.0, p.Error);
                 if (!p.Ok) continue;
                 okCount++;
                 if (IsHtmlErrorPage(cands[i], p)) { htmlCount++; continue; }
@@ -239,8 +240,13 @@ namespace GhBooster
                                   int connections, long total)
         {
             // 最快的排在前面（就地排序，调用方看得到新顺序）
-            List<Endpoint> sorted = eps.OrderBy(
-                e => DownloadFeedback.EndpointScore(e.Cand.Source, probes.First(p => p.Url == e.Cand.Url).ElapsedMs)).ToList();
+            // 【吞吐】排序优先看「拉 256KB 的预计耗时」，没有速度数据时退回延迟
+            List<Endpoint> sorted = eps.OrderBy(delegate (Endpoint e)
+            {
+                ProbeResult pr = probes.First(p => p.Url == e.Cand.Url);
+                if (pr.SpeedBps > 0) return (256.0 * 1024 / pr.SpeedBps) * 1000.0;
+                return pr.ElapsedMs * 10.0 + DownloadFeedback.EndpointScore(e.Cand.Source, pr.ElapsedMs);
+            }).ToList();
             eps.Clear();
             eps.AddRange(sorted);
 

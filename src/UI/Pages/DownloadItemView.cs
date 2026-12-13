@@ -235,7 +235,7 @@ namespace GhBooster
                             : Job.Mode == DownloadMode.MirrorOnly ? "镜像加速" : "自动";
             string used = Job.PrimarySource;
             if (string.IsNullOrEmpty(used)) used = Job.Status == JobStatus.Probing ? "探测中" : "—";
-            string route = modeName + " · " + used + (Job.EndpointCount > 0 ? " · " + Job.EndpointCount + " 条线路" : "");
+            string route = modeName + " · " + used + (Job.EndpointCount > 0 ? " · " + Job.EndpointCount + " 条候选" : "");
             if (!string.IsNullOrEmpty(Job.ResolvedIp) && used != Job.ResolvedIp) route += " · " + Job.ResolvedIp;
 
             int sparkW = _spark.Count > 2 ? Theme.S(88) : 0;
