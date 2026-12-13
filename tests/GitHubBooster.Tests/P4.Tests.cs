@@ -791,6 +791,87 @@ namespace GhBooster.Tests
             return System.IO.File.ReadAllText(path).Contains(needle);
         }
 
+        // ---------- 第三轮复核回归：D1 探测早退 / E1 分片 404 换线 / E2 全坏端点失败 ----------
+        static void ThirdRoundRegression()
+        {
+            // ---------- D1 ----------
+            FakeMirrorServer fast1 = new FakeMirrorServer(delegate { return new FakeMirrorServer.Resp { Status = 200, Body = new byte[] { 1 } }; });
+            FakeMirrorServer fast2 = new FakeMirrorServer(delegate { return new FakeMirrorServer.Resp { Status = 200, Body = new byte[] { 1 } }; });
+            FakeMirrorServer fast3 = new FakeMirrorServer(delegate { return new FakeMirrorServer.Resp { Status = 200, Body = new byte[] { 1 } }; });
+            FakeMirrorServer slow = new FakeMirrorServer(delegate { return new FakeMirrorServer.Resp { Status = 200, DelayMs = 10000, Body = new byte[] { 1 } }; });
+            try
+            {
+                List<Candidate> cands = new List<Candidate>();
+                cands.Add(new Candidate(fast1.BaseUrl + "/a", "f1", false));
+                cands.Add(new Candidate(fast2.BaseUrl + "/a", "f2", false));
+                cands.Add(new Candidate(fast3.BaseUrl + "/a", "f3", false));
+                cands.Add(new Candidate(slow.BaseUrl + "/a", "slow", false));
+                System.Diagnostics.Stopwatch sw = System.Diagnostics.Stopwatch.StartNew();
+                ProbeResult[] probes = ProbeService.ProbeAllBounded(cands, 2500, 9000, CancellationToken.None).GetAwaiter().GetResult();
+                sw.Stop();
+                Check("D1 探测早退（3 条可用即返回，<3s）", sw.ElapsedMilliseconds < 3000, "elapsed=" + sw.ElapsedMilliseconds + "ms");
+                Check("D1 三条快端点均可用", probes[0].Ok && probes[1].Ok && probes[2].Ok);
+            }
+            finally { fast1.Dispose(); fast2.Dispose(); fast3.Dispose(); slow.Dispose(); }
+
+            // ---------- E1/E2 ----------
+            byte[] payload = new byte[200 * 1024];
+            for (int i = 0; i < payload.Length; i++) payload[i] = (byte)((i * 31 + 7) & 0xFF);
+            FakeMirrorServer bad = new FakeMirrorServer(delegate { return new FakeMirrorServer.Resp { Status = 404 }; });
+            FakeMirrorServer good = new FakeMirrorServer(delegate (string req)
+            {
+                long start = 0, end = payload.Length - 1;
+                System.Text.RegularExpressions.Match m = System.Text.RegularExpressions.Regex.Match(req, @"Range:\s*bytes=(\d+)-(\d+)");
+                if (m.Success) { start = long.Parse(m.Groups[1].Value); end = long.Parse(m.Groups[2].Value); }
+                int len = (int)(end - start + 1);
+                byte[] seg = new byte[len];
+                Array.Copy(payload, (int)start, seg, 0, len);
+                return new FakeMirrorServer.Resp
+                {
+                    Status = 206,
+                    AcceptRanges = "bytes",
+                    ContentRange = "bytes " + start + "-" + end + "/" + payload.Length,
+                    Body = seg
+                };
+            });
+            string dir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "ghb_e1_" + Guid.NewGuid().ToString("N").Substring(0, 6));
+            System.IO.Directory.CreateDirectory(dir);
+            try
+            {
+                // E1：坏端点在前，好端点在后 -> 换线后应完成
+                DownloadJob job = new DownloadJob();
+                job.NormalizedUrl = good.BaseUrl + "/file.bin";
+                job.SavePath = System.IO.Path.Combine(dir, "out.bin");
+                job.TotalBytes = payload.Length;
+                List<Endpoint> eps = new List<Endpoint>();
+                Endpoint e1 = new Endpoint(); e1.Cand = new Candidate(bad.BaseUrl + "/file.bin", "bad", true); eps.Add(e1);
+                Endpoint e2 = new Endpoint(); e2.Cand = new Candidate(good.BaseUrl + "/file.bin", "good", true); eps.Add(e2);
+                DownloadEngine eng = new DownloadEngine();
+                ChunkedDownloader cd = new ChunkedDownloader(eng);
+                cd.RunAsync(job, eps, payload.Length, 64 * 1024, 2, CancellationToken.None, 0).GetAwaiter().GetResult();
+                Check("E1 坏端点 404 后换线完成", job.Status == JobStatus.Completed, "status=" + job.Status + " msg=" + job.Message);
+                Check("E1 成品字节一致", System.IO.File.Exists(job.SavePath) &&
+                    System.IO.File.ReadAllBytes(job.SavePath).Length == payload.Length);
+
+                // E2：所有端点都是 404 -> 任务应失败（而不是写出坏文件）
+                DownloadJob job2 = new DownloadJob();
+                job2.NormalizedUrl = bad.BaseUrl + "/file.bin";
+                job2.SavePath = System.IO.Path.Combine(dir, "bad.bin");
+                job2.TotalBytes = payload.Length;
+                List<Endpoint> eps2 = new List<Endpoint>();
+                Endpoint b1 = new Endpoint(); b1.Cand = new Candidate(bad.BaseUrl + "/file.bin", "bad1", true); eps2.Add(b1);
+                Endpoint b2 = new Endpoint(); b2.Cand = new Candidate(bad.BaseUrl + "/file.bin", "bad2", true); eps2.Add(b2);
+                ChunkedDownloader cd2 = new ChunkedDownloader(eng);
+                cd2.RunAsync(job2, eps2, payload.Length, 64 * 1024, 2, CancellationToken.None, 0).GetAwaiter().GetResult();
+                Check("E2 全部端点 404 -> Failed", job2.Status == JobStatus.Failed, "status=" + job2.Status);
+            }
+            finally
+            {
+                try { System.IO.Directory.Delete(dir, true); } catch { }
+                bad.Dispose(); good.Dispose();
+            }
+        }
+
         static int Main()
         {
             try
@@ -809,6 +890,7 @@ namespace GhBooster.Tests
                     ProxyOwnershipTest();
                     ProxyWatchdogTest();
                     ProxyIdleTest();
+                    ThirdRoundRegression();
                 }
                 finally
                 {

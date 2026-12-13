@@ -20,6 +20,7 @@ namespace GhBooster.Tests
             public string AcceptRanges;    // 例 "bytes" / "none"
             public byte[] Body = new byte[0];
             public int WriteBytes = -1;    // -1=全写；否则只写这么多（模拟截断）
+            public int DelayMs = 0;        // 写响应前先等这么久（模拟挂死/慢端点）
         }
 
         readonly TcpListener _listener;
@@ -68,6 +69,7 @@ namespace GhBooster.Tests
                     string first = head;   // 传完整请求头（含 Range），便于按范围返回片段
                     Resp r = Handler != null ? Handler(first) : new Resp();
                     if (r == null) return;
+                    if (r.DelayMs > 0) Thread.Sleep(r.DelayMs);
 
                     string reason = r.Status == 206 ? "Partial Content"
                                   : r.Status == 429 ? "Too Many Requests"
