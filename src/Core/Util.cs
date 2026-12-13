@@ -171,6 +171,8 @@ namespace GhBooster
             foreach (char c in Path.GetInvalidFileNameChars())
                 name = name.Replace(c, '_');
             name = name.Trim();
+            // 【小问题】Windows 不允许文件名以「.」或空格结尾（创建时会失败）
+            name = name.TrimEnd('.', ' ');
             if (name.Length > 180) name = name.Substring(0, 180);
             if (name.Length == 0) name = "download";
             return name;

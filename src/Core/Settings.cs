@@ -197,7 +197,9 @@ namespace GhBooster
                     foreach (MirrorDef m in s.Mirrors) { if (m.Prefix == d.Prefix) { exists = true; break; } }
                     if (!exists) s.Mirrors.Add(new MirrorDef(d.Name, d.Prefix, d.Note) { Builtin = true, Kind = "dl", Enabled = true });
                 }
-                if (s.Connections < 1 || s.Connections > 64) s.Connections = 5;
+                // 【小问题】越界时夹到合法范围，而不是重置成 5（用户设了 100 会被莫名打回 5）
+                if (s.Connections < 1) s.Connections = 1;
+                else if (s.Connections > 64) s.Connections = 64;
                 if (s.WebLineMode != 0 && s.WebLineMode != 1) s.WebLineMode = 1;
                 if (s.MirrorTab != "dl" && s.MirrorTab != "git") s.MirrorTab = "dl";
                 return s;

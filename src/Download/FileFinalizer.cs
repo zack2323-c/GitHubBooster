@@ -73,13 +73,22 @@ namespace GhBooster
                 string stagedPath = savePath + ".staged";
                 try { if (File.Exists(stagedPath)) File.Delete(stagedPath); } catch { }
                 File.Move(partPath, stagedPath);
-                if (File.Exists(savePath))
+                try
                 {
-                    File.Replace(stagedPath, savePath, null);
+                    if (File.Exists(savePath))
+                    {
+                        File.Replace(stagedPath, savePath, null);
+                    }
+                    else
+                    {
+                        File.Move(stagedPath, savePath);
+                    }
                 }
-                else
+                catch
                 {
-                    File.Move(stagedPath, savePath);
+                    // 【中等-3】Replace 失败（目标被占用）时把 .staged 改回 .part，否则断点丢失
+                    try { if (!File.Exists(partPath) && File.Exists(stagedPath)) File.Move(stagedPath, partPath); } catch { }
+                    throw;
                 }
                 return "";
             }

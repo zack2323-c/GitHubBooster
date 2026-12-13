@@ -110,6 +110,7 @@ namespace GhBooster
         {
             job.Watch.Restart();
             job.NormalizedUrl = resolved.Normalized;
+            job.Mode = mode;   // 【P1-3】行内「线路」显示的就是这个字段
             int mySeq = job.RunSeq;   // 本轮轮次：旧引擎的收尾不允许再改状态
             try
             {
@@ -282,7 +283,7 @@ namespace GhBooster
             await _stream.RunAsync(job, eps, ct, mySeq).ConfigureAwait(false);
         }
 
-        internal void FinalizeFile(DownloadJob job, string partPath, int mySeq)
+        internal bool FinalizeFile(DownloadJob job, string partPath, int mySeq)
         {
             try
             {
@@ -291,13 +292,13 @@ namespace GhBooster
                 {
                     Util.Log("任务已被用户删除，跳过落盘：" + job.FileName);
                     try { if (File.Exists(partPath)) File.Delete(partPath); } catch { }
-                    return;
+                    return false;
                 }
                 // 【P0-2】旧一轮引擎的收尾（新引擎已接手）不允许落盘/改状态
                 if (job.RunSeq != mySeq)
                 {
                     Util.Log("旧一轮引擎的收尾已忽略（任务已被新一轮接手）：" + job.FileName);
-                    return;
+                    return false;
                 }
 
                 string sha;
@@ -310,7 +311,7 @@ namespace GhBooster
                 if (!string.IsNullOrEmpty(err))
                 {
                     Fail(job, err);
-                    return;
+                    return false;
                 }
                 job.Sha256 = sha;
 
@@ -323,10 +324,12 @@ namespace GhBooster
                     ? "下载完成"
                     : "下载完成（SHA256 已校验）";
                 Report(job);
+                return true;
             }
             catch (Exception ex)
             {
                 Fail(job, "保存失败：" + ex.Message);
+                return false;
             }
         }
 

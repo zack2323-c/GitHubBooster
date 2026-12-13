@@ -128,8 +128,10 @@ namespace GhBooster
                             }
                         }
                     }
-                    _engine.FinalizeFile(job, partPath, mySeq);
-                    DownloadFeedback.MarkMirror(e.Cand.Source, true);
+                    bool finalized = _engine.FinalizeFile(job, partPath, mySeq);
+                    // 【中等-2】收尾失败（大小/SHA/保存）不能把镜像记成健康
+                    DownloadFeedback.MarkMirror(e.Cand.Source, finalized);
+                    if (!finalized) return;
                     return;
                 }
                 catch (OperationCanceledException) { throw; }

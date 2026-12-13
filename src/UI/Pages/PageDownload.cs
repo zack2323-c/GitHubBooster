@@ -232,6 +232,40 @@ namespace GhBooster
                 return;
             }
 
+            // 【P1-6】GitHub 子页面（tree/issues/pull/wiki/actions）不是文件：
+            // tree 转成 archive zip；其余直接提示，避免把 300KB 的 HTML 存成 main。
+            if (r.Kind == UrlKind.Unknown)
+            {
+                Uri nu;
+                if (Uri.TryCreate(r.Normalized, UriKind.Absolute, out nu) &&
+                    nu.Host.Equals("github.com", StringComparison.OrdinalIgnoreCase))
+                {
+                    string[] seg = nu.AbsolutePath.Trim('/').Split('/');
+                    string sub = seg.Length > 2 ? seg[2].ToLowerInvariant() : "";
+                    if (sub == "tree" && seg.Length > 3)
+                    {
+                        string refName = seg[3];
+                        string zip = r.Normalized.Split('?')[0].TrimEnd('/');
+                        int treeAt = zip.IndexOf("/tree/" + refName, StringComparison.OrdinalIgnoreCase);
+                        if (treeAt > 0)
+                        {
+                            zip = zip.Substring(0, treeAt) + "/archive/" + refName + ".zip";
+                            ResolvedUrl z = Resolver.Parse(zip, _main.Settings.DownloadMirrors());
+                            if (z.FileName.IndexOf(".zip", StringComparison.OrdinalIgnoreCase) < 0)
+                                z.FileName = (string.IsNullOrEmpty(r.Repo) ? "repo" : r.Repo) + "-" + refName + ".zip";
+                            AddJob(url, z);
+                            return;
+                        }
+                    }
+                    else if (sub == "issues" || sub == "pull" || sub == "pulls" || sub == "wiki" ||
+                             sub == "actions" || sub == "discussions" || sub == "settings" || sub == "network")
+                    {
+                        _main.Toast("这是 GitHub 网页（" + sub + "），不是可下载文件；源码可在仓库页下载 zip，或去「克隆」页");
+                        return;
+                    }
+                }
+            }
+
             if (r.Candidates.Count == 0) { _main.Toast("无法识别的链接"); return; }
             AddJob(url, r);
         }
@@ -359,6 +393,27 @@ namespace GhBooster
 
             if (gone.Count > 0) ToastUi("已删除 " + string.Join("、", gone.ToArray()));
             else ToastUi("已从列表移除");
+        }
+
+        /// <summary>
+        /// 【P1-4】关闭程序时取消所有下载并等待收尾（最多 ms 毫秒）。
+        /// 不等待的话进程退出会丢掉 worker 的缓冲区，留下「sidecar 说完成、实际只写一半」的假断点。
+        /// </summary>
+        public void CancelAllAndWait(int ms)
+        {
+            int deadline = Environment.TickCount + ms;
+            foreach (DownloadJob j in Jobs)
+            {
+                if (j == null) continue;
+                try { j.PauseRequested = false; if (j.Cts != null) j.Cts.Cancel(); } catch { }
+            }
+            while (Environment.TickCount < deadline)
+            {
+                bool anyActive = false;
+                foreach (DownloadJob j in Jobs) if (j != null && j.IsActive) { anyActive = true; break; }
+                if (!anyActive) break;
+                System.Threading.Thread.Sleep(50);
+            }
         }
 
         /// <summary>从任意线程安全地弹提示（Toast 会碰控件，必须回 UI 线程）</summary>

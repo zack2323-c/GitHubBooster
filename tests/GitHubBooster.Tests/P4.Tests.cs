@@ -468,8 +468,8 @@ namespace GhBooster.Tests
                     Check("P4-49 全部网页错误页 -> 整体提示", eps2.Count == 0 && !string.IsNullOrEmpty(note2), "note=" + note2);
 
                     ProbeResult[] prs3 = new ProbeResult[] {
-                        new ProbeResult { Ok = true, Length = 800, ContentType = "application/octet-stream" },
-                        new ProbeResult { Ok = true, Length = 900, ContentType = "application/octet-stream" }
+                        new ProbeResult { Ok = true, Length = 800, ContentType = "text/plain" },
+                        new ProbeResult { Ok = true, Length = 900, ContentType = "text/plain" }
                     };
                     eps2.Clear();
                     DownloadPipeline.BuildEndpointsEx(cs2, prs3, eps2, out t2, out d2, out note2);

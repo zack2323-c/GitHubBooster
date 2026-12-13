@@ -723,6 +723,9 @@ namespace GhBooster
                     //    跑完的测速任务又会把托管块写回去（BUG-18）。
                     try { if (_hostsCts != null) { _hostsCts.Cancel(); } } catch { }
 
+                    // 0.5 取消下载并等最多 2 秒收尾（【P1-4】否则 .ghdl/.part 可能停在半写状态）
+                    try { if (DownloadPage != null) DownloadPage.CancelAllAndWait(2000); } catch { }
+
                     // 1. 停代理（不依赖 Proxy 是否存在——上次可能接管了但这次没启动）
                     try { if (Proxy != null) Proxy.Stop(); } catch { }
 

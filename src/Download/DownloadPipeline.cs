@@ -57,35 +57,68 @@ namespace GhBooster
             int okCount = 0, htmlCount = 0, tinyCount = 0;
             const long TinyBytes = 16 * 1024;
 
+            // 第一遍：统计（ok / 网页错误页 / 异常小 / 最大长度）
             for (int i = 0; i < probes.Length; i++)
             {
                 ProbeResult p = probes[i];
                 if (p == null) continue;
                 Util.Log("探测 {0,-12} ok={1,-5} len={2,-12} range={3,-5} {4,5}ms {5}",
                     cands[i].Source, p.Ok, p.Length, p.AcceptRanges, p.ElapsedMs, p.Error);
-                if (!p.Ok || p.Length < 0) continue;
+                if (!p.Ok) continue;
                 okCount++;
-                // 【修复】镜像限流/报错时返回的是 text/html 小页面（如 644 字节错误页），
-                // 被当成文件下载就会把 HTML 存成 exe。探测阶段直接淘汰这类线路。
-                if (IsHtmlErrorPage(cands[i], p))
-                {
-                    htmlCount++;
-                    Util.Log("探测淘汰 {0}：返回网页错误页（Content-Type={1}, len={2}），不当成文件",
-                        cands[i].Source, p.ContentType, p.Length);
-                    continue;
-                }
-                if (p.Length < TinyBytes) tinyCount++;
-                if (total < 0) total = p.Length;
-                if (dispName == null && !string.IsNullOrEmpty(p.DispositionName)) dispName = p.DispositionName;
-                Endpoint e = new Endpoint();
-                e.Cand = cands[i];
-                eps.Add(e);
+                if (IsHtmlErrorPage(cands[i], p)) { htmlCount++; continue; }
+                // 【修正】只有「文本类小响应」才算错误页；二进制的合法小文件（图标/脚本/配置）放行，
+                // 否则 P4 用 1KB 假文件跑下载会被整体误判。真正的 .html/.htm 下载也不算错误页。
+                if (p.Length >= 0 && p.Length < TinyBytes && IsTextLike(p) && !IsHtmlFileUrl(cands[i])) tinyCount++;
+                if (p.Length > total) total = p.Length;   // 【P0-2】取最大长度，而不是第一个
             }
 
             if (okCount > 0 && htmlCount == okCount)
                 note = "所有线路都返回网页错误页（镜像可能限流或需要登录），已停止下载";
-            else if (okCount > 0 && tinyCount == okCount && tinyCount > 0)
+            else if (okCount > 0 && tinyCount == okCount - htmlCount && tinyCount > 0)
                 note = "所有线路返回的内容都异常小（< 16KB），可能不是目标文件，已停止下载";
+
+            // 第二遍：构建端点（整体异常时 eps 保持为空，让 RunAsync 直接失败）
+            if (note != null) return;
+            for (int i = 0; i < probes.Length; i++)
+            {
+                ProbeResult p = probes[i];
+                if (p == null || !p.Ok) continue;
+                if (IsHtmlErrorPage(cands[i], p))
+                {
+                    Util.Log("探测淘汰 {0}：返回网页错误页（Content-Type={1}, len={2}），不当成文件",
+                        cands[i].Source, p.ContentType, p.Length);
+                    continue;
+                }
+                // 【P0-2】长度与最大长度不一致的线路：多半是错误页/旧版本文件，不能拼进同一个 .part
+                if (p.Length >= 0 && total > 0 && p.Length != total)
+                {
+                    Util.Log("探测淘汰 {0}：长度 {1} 与最大值 {2} 不一致", cands[i].Source, p.Length, total);
+                    continue;
+                }
+                if (dispName == null && !string.IsNullOrEmpty(p.DispositionName)) dispName = p.DispositionName;
+                Endpoint e = new Endpoint();
+                e.Cand = cands[i];
+                eps.Add(e);   // 【中等-1】len<0（无 Content-Length）也允许进入，只是不参与 total
+            }
+        }
+
+        /// <summary>URL 是否以 .html/.htm 结尾（用户明确要下的网页文件，不是错误页）。</summary>
+        static bool IsHtmlFileUrl(Candidate cand)
+        {
+            string u = cand != null && cand.Url != null ? cand.Url : "";
+            int q = u.IndexOf('?');
+            if (q >= 0) u = u.Substring(0, q);
+            return u.EndsWith(".html", StringComparison.OrdinalIgnoreCase) ||
+                   u.EndsWith(".htm", StringComparison.OrdinalIgnoreCase);
+        }
+
+        /// <summary>响应是否是文本类（错误页通常 text/html 或 text/plain）。</summary>
+        static bool IsTextLike(ProbeResult p)
+        {
+            if (p == null) return false;
+            string ct = p.ContentType ?? "";
+            return ct.StartsWith("text/", StringComparison.OrdinalIgnoreCase);
         }
 
         /// <summary>
@@ -97,14 +130,10 @@ namespace GhBooster
             if (p == null || !p.Ok) return false;
             string ct = p.ContentType ?? "";
             if (ct.IndexOf("text/html", StringComparison.OrdinalIgnoreCase) < 0) return false;
-            string u = cand != null && cand.Url != null ? cand.Url : (p.FinalUrl ?? "");
-            string path = u;
-            int q = path.IndexOf('?');
-            if (q >= 0) path = path.Substring(0, q);
-            if (path.EndsWith(".html", StringComparison.OrdinalIgnoreCase) ||
-                path.EndsWith(".htm", StringComparison.OrdinalIgnoreCase)) return false;
-            // 网页错误页通常很小；大文件不在这里拦（避免误伤正常网页内容）
-            return p.Length >= 0 && p.Length < 16 * 1024;
+            if (IsHtmlFileUrl(cand)) return false;
+            // 【中等-4】不再限制大小：CDN 的 403/登录页常见 50–300KB，同样是错误页。
+            // 真正的 .html/.htm 下载已在上面放行。
+            return true;
         }
 
         public static void PrepareSavePath(DownloadJob job, ResolvedUrl resolved, string dispName, ref string saveDir)

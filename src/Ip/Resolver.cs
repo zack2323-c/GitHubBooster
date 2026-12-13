@@ -142,7 +142,9 @@ namespace GhBooster
                 if (rest.StartsWith("raw/", StringComparison.OrdinalIgnoreCase))
                 {
                     string[] parts = rest.Split('/');
-                    if (parts.Length >= 4)
+                    // 【P1-5】raw/<ref>/<文件> 只有 3 段（顶层文件最常见），原来是 >=4 导致落成 Unknown，
+                    // 结果把仓库网页 HTML 存成 README.md。
+                    if (parts.Length >= 3)
                     {
                         r.Kind = UrlKind.Raw;
                         r.Ref = parts[1];

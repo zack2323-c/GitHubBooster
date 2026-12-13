@@ -64,7 +64,7 @@ namespace GhBooster
                     System.Threading.Tasks.Task.Run(delegate { try { cts.Cancel(); } catch { } });
                 }
             }
-            else if (b == 5) { Job.PauseRequested = false; ContinueRequested(this, EventArgs.Empty); }
+            else if (b == 5 && Job.Status == JobStatus.Paused) { Job.PauseRequested = false; ContinueRequested(this, EventArgs.Empty); }
             else if (b == 1 && Job.IsActive && Job.Cts != null)
             {
                 Job.CancelAndDelete = true;
@@ -171,7 +171,9 @@ namespace GhBooster
             Color metaColor = Theme.TextDim;
             if (Job.Status == JobStatus.Downloading || Job.Status == JobStatus.Probing)
             {
-                a = Util.HumanSize(Job.DoneBytes) + " / " + (Job.TotalBytes > 0 ? Util.HumanSize(Job.TotalBytes) : "?");
+                // 已下字节理论上不会超过总长；真遇上重复计数也别显示成「92.8 MB / 88.6 MB」
+                long shownDone = (Job.TotalBytes > 0 && Job.DoneBytes > Job.TotalBytes) ? Job.TotalBytes : Job.DoneBytes;
+                a = Util.HumanSize(shownDone) + " / " + (Job.TotalBytes > 0 ? Util.HumanSize(Job.TotalBytes) : "?");
                 b = Job.TotalBytes > 0 ? (Job.Progress * 100).ToString("0.0") + "%" : "—";
                 c = Job.PauseRequested ? "正在暂停…" : Util.HumanSpeed(Job.SpeedBps);
             }
@@ -219,7 +221,7 @@ namespace GhBooster
                             : Job.Mode == DownloadMode.MirrorOnly ? "镜像加速" : "自动";
             string used = Job.PrimarySource;
             if (string.IsNullOrEmpty(used)) used = Job.Status == JobStatus.Probing ? "探测中" : "—";
-            string route = modeName + " · " + used + (Job.EndpointCount > 0 ? " · " + Job.EndpointCount + " 路" : "");
+            string route = modeName + " · " + used + (Job.EndpointCount > 0 ? " · " + Job.EndpointCount + " 条线路" : "");
             if (!string.IsNullOrEmpty(Job.ResolvedIp) && used != Job.ResolvedIp) route += " · " + Job.ResolvedIp;
 
             int sparkW = _spark.Count > 2 ? Theme.S(88) : 0;

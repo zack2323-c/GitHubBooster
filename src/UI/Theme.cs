@@ -620,6 +620,8 @@ namespace GhBooster
             {
                 fg = Theme.TextMute;
                 if (Primary) Theme.FillRound(g, r, radius, Theme.Alpha(Theme.Accent, 60));
+                // 【小问题】Field 禁用态也要画凹槽底，否则「1 路」看起来像一行裸文字
+                else if (Field) Theme.FillRound(g, r, radius, Theme.Sunken);
             }
             else if (Selected)
             {
@@ -721,6 +723,17 @@ namespace GhBooster
             Box.HandleCreated += delegate { ApplyCue(); };
             Controls.Add(Box);
             Padding = new Padding(0);
+        }
+
+        /// <summary>【小问题】外部设置 Font 时同步给内部 TextBox，否则 .dirBox.Font = ... 不生效。</summary>
+        public override Font Font
+        {
+            get { return base.Font; }
+            set
+            {
+                base.Font = value;
+                if (Box != null) Box.Font = value;
+            }
         }
 
         public event EventHandler EnterKey;
