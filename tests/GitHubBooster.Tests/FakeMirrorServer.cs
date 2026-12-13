@@ -29,6 +29,8 @@ namespace GhBooster.Tests
 
         public readonly int Port;
         public Func<string, Resp> Handler;
+        /// <summary>收到的请求数（采样/分片测试用）。</summary>
+        public int Requests;
 
         public FakeMirrorServer(Func<string, Resp> handler)
         {
@@ -66,6 +68,7 @@ namespace GhBooster.Tests
                     c.ReceiveTimeout = 3000;
                     string head = ReadHead(ns);
                     if (head == null) return;
+                    Interlocked.Increment(ref Requests);
                     string first = head;   // 传完整请求头（含 Range），便于按范围返回片段
                     Resp r = Handler != null ? Handler(first) : new Resp();
                     if (r == null) return;

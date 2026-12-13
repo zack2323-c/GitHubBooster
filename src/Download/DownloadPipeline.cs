@@ -236,19 +236,22 @@ namespace GhBooster
             catch { }
         }
 
-        public static void ConfigureConcurrency(DownloadJob job, List<Endpoint> eps, ProbeResult[] probes, DownloadMode mode,
-                                  int connections, long total)
+        /// <summary>按延迟 + 线路健康度排序（就地）。采样测速由 SpeedSampler 在之后决定是否交换前两条。</summary>
+        public static void RankEndpoints(List<Endpoint> eps, ProbeResult[] probes)
         {
-            // 最快的排在前面（就地排序，调用方看得到新顺序）
-            // 【吞吐】排序优先看「拉 256KB 的预计耗时」，没有速度数据时退回延迟
             List<Endpoint> sorted = eps.OrderBy(delegate (Endpoint e)
             {
                 ProbeResult pr = probes.First(p => p.Url == e.Cand.Url);
-                if (pr.SpeedBps > 0) return (256.0 * 1024 / pr.SpeedBps) * 1000.0;
-                return pr.ElapsedMs * 10.0 + DownloadFeedback.EndpointScore(e.Cand.Source, pr.ElapsedMs);
+                return DownloadFeedback.EndpointScore(e.Cand.Source, pr.ElapsedMs);
             }).ToList();
             eps.Clear();
             eps.AddRange(sorted);
+        }
+
+        public static void ConfigureConcurrency(DownloadJob job, List<Endpoint> eps, ProbeResult[] probes, DownloadMode mode,
+                                  int connections, long total)
+        {
+            // eps 必须已由 RankEndpoints（以及可能的 SpeedSampler）排好；这里不再重排
 
             if (mode == DownloadMode.Auto)
             {

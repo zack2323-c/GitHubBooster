@@ -552,6 +552,48 @@ namespace GhBooster.Tests
                     Endpoint epPrimary = new Endpoint();
                     epPrimary.MaxConcurrency = 2;
                     Check("P4-59 首选线路可用", epPrimary.Available(Environment.TickCount));
+
+                    // SpeedSampler 单元
+                    byte[] sample = new byte[64 * 1024];
+                    for (int i = 0; i < sample.Length; i++) sample[i] = (byte)(i & 0xFF);
+                    FakeMirrorServer sSlow = new FakeMirrorServer(delegate
+                    {
+                        return new FakeMirrorServer.Resp { Status = 206, AcceptRanges = "bytes", ContentRange = "bytes 0-65535/4194304", DelayMs = 300, Body = sample };
+                    });
+                    FakeMirrorServer sFast = new FakeMirrorServer(delegate
+                    {
+                        return new FakeMirrorServer.Resp { Status = 206, AcceptRanges = "bytes", ContentRange = "bytes 0-65535/4194304", Body = sample };
+                    });
+                    try
+                    {
+                        // P4-60: 延迟高但传输快 -> 交换后快者在前
+                        List<Endpoint> seps = new List<Endpoint>();
+                        seps.Add(new Endpoint { Cand = new Candidate(sSlow.BaseUrl + "/f", "slow", true), MaxConcurrency = 2 });
+                        seps.Add(new Endpoint { Cand = new Candidate(sFast.BaseUrl + "/f", "fast", true), MaxConcurrency = 2 });
+                        SpeedSampler.SampleTopAsync(seps, 4L * 1024 * 1024, CancellationToken.None).GetAwaiter().GetResult();
+                        Check("P4-60 测速后快的线路在前", seps[0].Cand.Source == "fast", "first=" + seps[0].Cand.Source);
+
+                        // P4-61: 小文件不采样
+                        int before = sFast.Requests;
+                        List<Endpoint> seps2 = new List<Endpoint>();
+                        seps2.Add(new Endpoint { Cand = new Candidate(sFast.BaseUrl + "/f", "a", true), MaxConcurrency = 2 });
+                        seps2.Add(new Endpoint { Cand = new Candidate(sFast.BaseUrl + "/f", "b", true), MaxConcurrency = 2 });
+                        SpeedSampler.SampleTopAsync(seps2, 3L * 1024 * 1024, CancellationToken.None).GetAwaiter().GetResult();
+                        Check("P4-61 小于 4MB 不采样", sFast.Requests == before, "requests=" + (sFast.Requests - before));
+
+                        // P4-62: 一条 404、一条正常 -> 正常的在前
+                        FakeMirrorServer sBad = new FakeMirrorServer(delegate { return new FakeMirrorServer.Resp { Status = 404 }; });
+                        try
+                        {
+                            List<Endpoint> seps3 = new List<Endpoint>();
+                            seps3.Add(new Endpoint { Cand = new Candidate(sBad.BaseUrl + "/f", "bad", true), MaxConcurrency = 2 });
+                            seps3.Add(new Endpoint { Cand = new Candidate(sFast.BaseUrl + "/f", "good", true), MaxConcurrency = 2 });
+                            SpeedSampler.SampleTopAsync(seps3, 4L * 1024 * 1024, CancellationToken.None).GetAwaiter().GetResult();
+                            Check("P4-62 404 线路被换到后面", seps3[0].Cand.Source == "good", "first=" + seps3[0].Cand.Source);
+                        }
+                        finally { sBad.Dispose(); }
+                    }
+                    finally { sSlow.Dispose(); sFast.Dispose(); }
                 }
                 Check("P4-43 看门狗传入 wasSystemProxy", SourceContains("UI", "AppLifecycleHost.cs", "OnProxyDied(wasSystemProxy)"));
                 Check("P4-22 空闲阈值默认（隧道 60 / HTTP 120）", text.Contains("TunnelIdleMs = 60000") && text.Contains("HttpIdleMs = 120000"), "源码未找到 TunnelIdleMs/HttpIdleMs 默认值");

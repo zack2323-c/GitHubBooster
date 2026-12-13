@@ -15,6 +15,10 @@ namespace GhBooster
         public int MaxConcurrency;
         public int InitialMax;
         public long Bytes;
+        /// <summary>【吞吐】两段式测速的实测吞吐（字节/秒），0=没测出来。</summary>
+        public double SampleBps;
+        /// <summary>【吞吐】实际读到的采样字节数。</summary>
+        public int SampleBytes;
         public int Ok;
         public int Fail;
         public bool Bad;

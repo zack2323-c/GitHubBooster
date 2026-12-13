@@ -137,6 +137,9 @@ namespace GhBooster
 
                 DownloadPipeline.PrepareSavePath(job, resolved, dispName, ref saveDir);
 
+                // 【吞吐】排序 + Auto 模式两段式测速（在 BuildEndpointsEx 之后，不碰探测早退）
+                if (eps.Count > 0) DownloadPipeline.RankEndpoints(eps, probes);
+
                 if (eps.Count == 0 && !string.IsNullOrEmpty(probeNote))
                 {
                     // 探明确认出「全部网页错误页 / 全部异常小」：盲试只会把错误页存成文件，直接失败
@@ -168,6 +171,11 @@ namespace GhBooster
                     }
                     await SingleStreamAsync(job, eps, ct, mySeq).ConfigureAwait(false);
                     return;
+                }
+
+                if (mode == DownloadMode.Auto)
+                {
+                    try { await SpeedSampler.SampleTopAsync(eps, total, ct).ConfigureAwait(false); } catch { }
                 }
 
                 DownloadPipeline.ConfigureConcurrency(job, eps, probes, mode, connections, total);
