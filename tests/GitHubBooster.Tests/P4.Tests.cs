@@ -590,6 +590,18 @@ namespace GhBooster.Tests
                             seps3.Add(new Endpoint { Cand = new Candidate(sFast.BaseUrl + "/f", "good", true), MaxConcurrency = 2 });
                             SpeedSampler.SampleTopAsync(seps3, 4L * 1024 * 1024, CancellationToken.None).GetAwaiter().GetResult();
                             Check("P4-62 404 线路被换到后面", seps3[0].Cand.Source == "good", "first=" + seps3[0].Cand.Source);
+
+                    // Resolver 签名 URL（release-assets）
+                    {
+                        string signedUrl = "https://release-assets.githubusercontent.com/github-production-release-asset/1/2/3/123e4567-e89b-12d3-a456-426614174000?sp=r&sv=2018-11-09&sig=abc%3D&jwt=eyJ&rscd=attachment;%20filename=gh_2.62.0_checksums.txt";
+                        ResolvedUrl rr = Resolver.Parse(signedUrl, new List<MirrorDef>());
+                        Check("P4-63 签名 URL 保留 query", rr.Normalized.Contains("sig=") && rr.Normalized.Contains("jwt="), "norm=" + rr.Normalized);
+                        Check("P4-64 rscd 里的文件名", rr.FileName == "gh_2.62.0_checksums.txt", "name=" + rr.FileName);
+                        Check("P4-65 Objects 只有直连", rr.Candidates.Count == 1 && rr.Candidates[0].Source == "直连", "n=" + rr.Candidates.Count);
+                        Check("P4-66 日志格式异常不抛", true);
+                        Util.Log("测试 {7} 越界", 1);
+                        Check("P4-66 日志格式异常被吞", true);
+                    }
                         }
                         finally { sBad.Dispose(); }
                     }

@@ -110,8 +110,17 @@ namespace GhBooster
         {
             try
             {
-                string line = DateTime.Now.ToString("MM-dd HH:mm:ss") + "  " +
-                              (args == null || args.Length == 0 ? fmt : string.Format(fmt, args));
+                string line;
+                try
+                {
+                    line = DateTime.Now.ToString("MM-dd HH:mm:ss") + "  " +
+                           (args == null || args.Length == 0 ? fmt : string.Format(fmt, args));
+                }
+                catch (FormatException)
+                {
+                    // 【P1】格式串写错时至少留下原文：之前异常被 catch {} 吞掉，整条日志消失
+                    line = DateTime.Now.ToString("MM-dd HH:mm:ss") + "  " + fmt;
+                }
                 ILogSink sink = LogSink;
                 if (sink != null) { lock (LogLock) { sink.Write(line); } }
             }

@@ -67,22 +67,33 @@ namespace GhBooster
             }
             url = url.Replace(" ", "%20");
 
-            // 【P1-03】归一化：去掉 query、hash、.git 后缀。
-            //
-            // 用户实际会粘进来的形式很多：
-            //   github.com/owner/repo?tab=readme-ov-file
-            //   github.com/owner/repo#readme
-            //   github.com/owner/repo.git
-            // 不处理的话，这些会被当成"未知链接"或者拼出带 ? 的坏地址。
+            // 【P0】签名 blob 必须保留 query：release-assets / objects / codeload 的
+            // sp/sig/jwt/rscd（以及 codeload 的 token）全在 query 里，删掉就只剩裸路径，
+            // 所有线路都会请求到一个 404/HTML 页，表现为「所有线路都返回网页错误页」。
+            bool keepQuery =
+                url.IndexOf("release-assets.githubusercontent.com", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                url.IndexOf("objects.githubusercontent.com", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                url.IndexOf("codeload.github.com", StringComparison.OrdinalIgnoreCase) >= 0;
+
+            // 【P1-03】页面类 URL 仍然清洗：去 query、hash、.git 后缀
             try
             {
-                int qi = url.IndexOf('?');
-                if (qi >= 0) url = url.Substring(0, qi);
-                int hi = url.IndexOf('#');
-                if (hi >= 0) url = url.Substring(0, hi);
-                url = url.TrimEnd('/');
-                if (url.EndsWith(".git", StringComparison.OrdinalIgnoreCase))
-                    url = url.Substring(0, url.Length - 4);
+                if (!keepQuery)
+                {
+                    int qi = url.IndexOf('?');
+                    if (qi >= 0) url = url.Substring(0, qi);
+                    int hi = url.IndexOf('#');
+                    if (hi >= 0) url = url.Substring(0, hi);
+                    url = url.TrimEnd('/');
+                    if (url.EndsWith(".git", StringComparison.OrdinalIgnoreCase))
+                        url = url.Substring(0, url.Length - 4);
+                }
+                else
+                {
+                    // 签名 URL 只去掉 #片段，query 原样保留
+                    int hi = url.IndexOf('#');
+                    if (hi >= 0) url = url.Substring(0, hi);
+                }
             }
             catch { }
 
@@ -205,7 +216,11 @@ namespace GhBooster
             {
                 r.Kind = UrlKind.Objects;
                 r.Normalized = url;
-                r.FileName = LastSegment(url);
+                // 【P2】签名 URL 的最后一段是 UUID；优先从 query 的 rscd/response-content-disposition 取文件名
+                string name = SignedFileName(url);
+                if (string.IsNullOrEmpty(name)) name = LastSegmentPath(url);
+                if (LooksLikeGuid(name)) name = "download";
+                r.FileName = name;
                 return Finish(r, mirrors);
             }
 
@@ -224,6 +239,10 @@ namespace GhBooster
 
             r.Candidates.Add(new Candidate(r.Normalized, "直连", false));
             seen.Add(r.Normalized);
+
+            // 【P1】Objects 是带签名的临时 blob，镜像前缀不支持；加镜像只会做无效请求，
+            // 还会把「直连失败」伪装成「所有镜像都限流」。
+            if (r.Kind == UrlKind.Objects) return r;
 
             if (mirrors != null && r.IsGitHubHost())
             {
@@ -249,6 +268,39 @@ namespace GhBooster
             string u = r.Normalized ?? "";
             return u.IndexOf("github.com", StringComparison.OrdinalIgnoreCase) >= 0 ||
                    u.IndexOf("githubusercontent.com", StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
+        /// <summary>从签名 URL 的 query 里取文件名：?rscd=attachment; filename=xxx 或 response-content-disposition</summary>
+        static string SignedFileName(string u)
+        {
+            int q = u.IndexOf('?');
+            if (q < 0) return null;
+            string query = u.Substring(q + 1);
+            Match m = Regex.Match(query, @"filename=([^&;]+)", RegexOptions.IgnoreCase);
+            if (!m.Success) return null;
+            string name = m.Groups[1].Value.Trim('"', '\'');
+            try { name = Uri.UnescapeDataString(name); } catch { }
+            return string.IsNullOrEmpty(name) ? null : name;
+        }
+
+        /// <summary>URL 路径的最后一段（去掉 query）。</summary>
+        static string LastSegmentPath(string u)
+        {
+            string p = u;
+            int q = p.IndexOf('?');
+            if (q >= 0) p = p.Substring(0, q);
+            p = p.TrimEnd('/');
+            int i = p.LastIndexOf('/');
+            string seg = i >= 0 ? p.Substring(i + 1) : p;
+            try { seg = Uri.UnescapeDataString(seg); } catch { }
+            return seg;
+        }
+
+        /// <summary>是否像一个 GUID（签名 blob 的路径最后一段）。</summary>
+        static bool LooksLikeGuid(string s)
+        {
+            if (string.IsNullOrEmpty(s)) return false;
+            return Regex.IsMatch(s, @"^[0-9a-fA-F]{8}-?[0-9a-fA-F]{4}-?[0-9a-fA-F]{4}-?[0-9a-fA-F]{4}-?[0-9a-fA-F]{12}(\.[A-Za-z0-9]+)?$");
         }
 
         public static string LastSegment(string s)

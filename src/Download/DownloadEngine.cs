@@ -142,6 +142,12 @@ namespace GhBooster
 
                 if (eps.Count == 0 && !string.IsNullOrEmpty(probeNote))
                 {
+                    // 【P1】Objects 签名链接：直连失败多半是签名过期/需要登录，文案要准确
+                    if (resolved.Kind == UrlKind.Objects)
+                    {
+                        Fail(job, "临时签名链接可能已过期或需要登录，请回 GitHub 下载页重新复制");
+                        return;
+                    }
                     // 探明确认出「全部网页错误页 / 全部异常小」：盲试只会把错误页存成文件，直接失败
                     Fail(job, probeNote);
                     return;

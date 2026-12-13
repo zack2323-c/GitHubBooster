@@ -27,8 +27,9 @@ namespace GhBooster
     public static class HttpEngine
     {
         static HttpClient _client;
-        /// <summary>探测专用 client（复用连接池，避免每条线路都新建一次 TLS 握手）。</summary>
-        static HttpClient _probeClient;
+        /// <summary>探测专用 client：按 timeoutSec 分档缓存（复用连接池，避免每条线路都新建 TLS 握手）。</summary>
+        static readonly Dictionary<int, HttpClient> _probeClients = new Dictionary<int, HttpClient>();
+        static readonly object _probeLock = new object();
         /// <summary>全局下载用 HttpClient（T-6：可通过 Reset() 重建以清空连接池）</summary>
         public static HttpClient Client { get { return _client; } }
         /// <summary>
@@ -45,14 +46,18 @@ namespace GhBooster
             {
                 HttpClient old = _client;
                 _client = CreateClient(60);
-                HttpClient oldProbe = _probeClient;
-                _probeClient = CreateClient(30);
+                HttpClient[] oldProbes;
+                lock (_probeLock)
+                {
+                    oldProbes = new List<HttpClient>(_probeClients.Values).ToArray();
+                    _probeClients.Clear();
+                }
                 Util.Log("已重建 HTTP 客户端（连接池已清空）");
-                if (oldProbe != null)
+                foreach (HttpClient op in oldProbes)
                 {
                     Task.Delay(TimeSpan.FromSeconds(60)).ContinueWith(delegate
                     {
-                        try { oldProbe.Dispose(); } catch { }
+                        try { op.Dispose(); } catch { }
                     });
                 }
 
@@ -103,7 +108,22 @@ namespace GhBooster
             try { ServicePointManager.DnsRefreshTimeout = 30000; } catch { }
 
             _client = CreateClient(60);
-            _probeClient = CreateClient(30);
+        }
+
+        /// <summary>按超时分档取探测 client（_probeClient ?? NewClient 的旧写法让 timeoutSec 永远不生效）。</summary>
+        static HttpClient ProbeClient(int timeoutSec)
+        {
+            if (timeoutSec <= 0) timeoutSec = 10;
+            lock (_probeLock)
+            {
+                HttpClient c;
+                if (!_probeClients.TryGetValue(timeoutSec, out c) || c == null)
+                {
+                    c = CreateClient(timeoutSec);
+                    _probeClients[timeoutSec] = c;
+                }
+                return c;
+            }
         }
 
         public const string UserAgent =
@@ -122,7 +142,7 @@ namespace GhBooster
             try
             {
                 // 【小优化】复用探测 client：一个任务 13 条线路，原来每条都 NewClient 一次
-                HttpClient c = _probeClient ?? NewClient(timeoutSec);
+                HttpClient c = ProbeClient(timeoutSec);
                 using (HttpRequestMessage req = new HttpRequestMessage(HttpMethod.Get, url))
                 {
                     // 【吞吐】探测不再只取 1 字节：拉 256KB 样本，既能拿总长也能测吞吐

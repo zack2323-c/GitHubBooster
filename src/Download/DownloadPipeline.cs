@@ -68,7 +68,7 @@ namespace GhBooster
             {
                 ProbeResult p = probes[i];
                 if (p == null) continue;
-                Util.Log("探测 {0,-12} ok={1,-5} len={2,-12} range={3,-5} {4,5}ms {5,6}KB/s {7}",
+                Util.Log("探测 {0,-12} ok={1,-5} len={2,-12} range={3,-5} {4,5}ms {5,6:0.0}KB/s {6}",
                     cands[i].Source, p.Ok, p.Length, p.AcceptRanges, p.ElapsedMs,
                     p.SpeedBps > 0 ? (p.SpeedBps / 1024.0) : 0.0, p.Error);
                 if (!p.Ok) continue;
