@@ -45,17 +45,22 @@ namespace GhBooster
             foreach (Candidate c in cands) tasks.Add(ProbeAsync(c.Url, c.IsMirror, ct));
             Task all = Task.WhenAll(tasks);
 
-            // 【小优化】用调用方传的 firstWaitMs，而不是写死 2500
+            // 【P2-3】每 150ms 轮询一次：有 3 条可用就立即继续，不用等满 firstWait。
             int firstWait = firstWaitMs > 0 ? firstWaitMs : 2500;
-            await Task.WhenAny(all, Task.Delay(firstWait, ct)).ConfigureAwait(false);
+            int waited = 0;
+            while (!all.IsCompleted && CountOk(tasks) < 3 && waited < firstWait)
+            {
+                await Task.Delay(150, ct).ConfigureAwait(false);
+                waited += 150;
+            }
             int okCount = CountOk(tasks);
             if (okCount >= 3)
                 await Task.WhenAny(all, Task.Delay(500, ct)).ConfigureAwait(false);
             else if (okCount >= 1)
-                await Task.WhenAny(all, Task.Delay(1200, ct)).ConfigureAwait(false);
+                await Task.WhenAny(all, Task.Delay(Math.Max(0, 1200 - waited), ct)).ConfigureAwait(false);
             else
             {
-                int remain = hardMs - firstWait;
+                int remain = hardMs - waited;
                 if (remain > 0) await Task.WhenAny(all, Task.Delay(remain, ct)).ConfigureAwait(false);
             }
 

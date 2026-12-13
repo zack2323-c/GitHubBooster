@@ -19,7 +19,7 @@ namespace GhBooster
             { JobStatus.Completed,   new JobStatus[0] },
             // 失败/取消后允许重试（回到 Queued）
             { JobStatus.Failed,      new[] { JobStatus.Queued, JobStatus.Probing, JobStatus.Downloading, JobStatus.Completed } },
-            { JobStatus.Canceled,    new[] { JobStatus.Queued, JobStatus.Failed, JobStatus.Completed } },
+            { JobStatus.Canceled,    new[] { JobStatus.Queued, JobStatus.Completed } },
         };
 
         public static bool IsTerminal(JobStatus s)

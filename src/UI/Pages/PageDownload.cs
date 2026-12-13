@@ -243,7 +243,8 @@ namespace GhBooster
             {
                 Uri nu;
                 if (Uri.TryCreate(r.Normalized, UriKind.Absolute, out nu) &&
-                    nu.Host.Equals("github.com", StringComparison.OrdinalIgnoreCase))
+                    (nu.Host.Equals("github.com", StringComparison.OrdinalIgnoreCase) ||
+                     nu.Host.EndsWith(".github.com", StringComparison.OrdinalIgnoreCase)))
                 {
                     string[] seg = nu.AbsolutePath.Trim('/').Split('/');
                     string sub = seg.Length > 2 ? seg[2].ToLowerInvariant() : "";
@@ -262,8 +263,16 @@ namespace GhBooster
                             return;
                         }
                     }
+                    else if (sub == "releases")
+                    {
+                        _main.Toast(string.IsNullOrEmpty(r.Hint) ? "这是发布页，不是文件；请复制具体资产链接" : r.Hint);
+                        return;
+                    }
                     else if (sub == "issues" || sub == "pull" || sub == "pulls" || sub == "wiki" ||
-                             sub == "actions" || sub == "discussions" || sub == "settings" || sub == "network")
+                             sub == "actions" || sub == "discussions" || sub == "settings" || sub == "network" ||
+                             sub == "commits" || sub == "branches" || sub == "tags" || sub == "compare" ||
+                             sub == "stargazers" || sub == "forks" || sub == "graphs" || sub == "projects" ||
+                             sub == "pulse" || sub == "security" || sub == "packages")
                     {
                         _main.Toast("这是 GitHub 网页（" + sub + "），不是可下载文件；源码可在仓库页下载 zip，或去「克隆」页");
                         return;
@@ -280,7 +289,8 @@ namespace GhBooster
             // 【P2-11】同一 URL 已有活动任务：只提示，不新建（避免多个任务抢同一个 .part）
             foreach (DownloadJob j in Jobs)
             {
-                if (j != null && j.IsActive && string.Equals(j.NormalizedUrl, r.Normalized, StringComparison.OrdinalIgnoreCase))
+                // 【P3-8】暂停中的任务也要算：否则暂停后再粘同一链接会建第二个任务抢同一个 .part
+                if (j != null && (j.IsActive || j.Status == JobStatus.Paused) && string.Equals(j.NormalizedUrl, r.Normalized, StringComparison.OrdinalIgnoreCase))
                 {
                     ToastUi("该链接已在下载列表中，无需重复添加");
                     return;
@@ -414,8 +424,14 @@ namespace GhBooster
             }
             while (Environment.TickCount < deadline)
             {
+                // 【P3-11】已经在收尾（SHA256/保存）的任务也算「还没完」，否则 2 秒会打断 92MB 的校验
                 bool anyActive = false;
-                foreach (DownloadJob j in Jobs) if (j != null && j.IsActive) { anyActive = true; break; }
+                foreach (DownloadJob j in Jobs)
+                {
+                    if (j == null) continue;
+                    if (j.IsActive || (j.Message != null && (j.Message.IndexOf("SHA256") >= 0 || j.Message.IndexOf("保存") >= 0)))
+                    { anyActive = true; break; }
+                }
                 if (!anyActive) break;
                 System.Threading.Thread.Sleep(50);
             }

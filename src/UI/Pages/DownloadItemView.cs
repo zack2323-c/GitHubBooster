@@ -10,6 +10,7 @@ namespace GhBooster
 {
     public sealed class DownloadItemView : Control
     {
+        readonly ToolTip _tip = new ToolTip();   // 【13】失败原因多行时用 tooltip 显示全文
         public DownloadJob Job;
         Rectangle _btnOpen, _btnCancel, _btnRetry, _btnRemove, _btnPause, _btnPlay;
         int _btnHover = -1;
@@ -114,6 +115,13 @@ namespace GhBooster
                 case JobStatus.Probing: return Theme.Warn;
                 default: return Theme.TextMute;
             }
+        }
+
+        protected override void OnMouseHover(EventArgs e)
+        {
+            base.OnMouseHover(e);
+            if (Job != null && Job.Status == JobStatus.Failed && !string.IsNullOrEmpty(Job.Error))
+                _tip.SetToolTip(this, Job.Error);
         }
 
         protected override void OnPaint(PaintEventArgs e)

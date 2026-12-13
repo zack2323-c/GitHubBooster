@@ -456,8 +456,9 @@ namespace GhBooster.Tests
 
                     // 整体异常诊断：全部错误页 / 全部异常小 / 正常
                     List<Candidate> cs2 = new List<Candidate>();
-                    cs2.Add(new Candidate("https://example.com/a.exe", "m1", true));
-                    cs2.Add(new Candidate("https://example.com/a.exe", "m2", true));
+                    // tiny 规则只对 release 资产生效（普通小文件是合法的）
+                    cs2.Add(new Candidate("https://example.com/releases/download/v1/a.exe", "m1", true));
+                    cs2.Add(new Candidate("https://example.com/releases/download/v1/a.exe", "m2", true));
                     ProbeResult[] prs2 = new ProbeResult[] {
                         new ProbeResult { Ok = true, Length = 644, ContentType = "text/html" },
                         new ProbeResult { Ok = true, Length = 512, ContentType = "text/html" }

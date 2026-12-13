@@ -164,7 +164,14 @@ namespace GhBooster
                                     }
                                     Util.Log("线路限速 {0}，冷却 5s（并发降至 {1}）", ep.Cand.Source, ep.MaxConcurrency);
                                 }
-                                catch (NonRetryableHttpException) { throw; }
+                                catch (NonRetryableHttpException nex)
+                                {
+                                    // 【P1-1】单个端点 404/403 只淘汰这个端点，不能拖垮整单；
+                                    // 下一轮 pick 会换到别的端点。
+                                    lastEx = nex;
+                                    lock (eplock) { ep.Bad = true; ep.Fail++; }
+                                    Util.Log("端点 {0} 返回 {1}，标记不可用，换端点", ep.Cand.Source, nex.Code);
+                                }
                                 catch (OperationCanceledException)
                                 {
                                     // 【P1-09】不要在这里 Active--：finally 已经减过了。
@@ -252,7 +259,12 @@ namespace GhBooster
                                     ok = true;
                                 }
                                 catch (OperationCanceledException) { throw; }
-                                catch (NonRetryableHttpException) { throw; }
+                                catch (NonRetryableHttpException nex)
+                                {
+                                    // 【P1-1】兜底阶段同样只淘汰这个端点，换下一条
+                                    Util.Log("兜底阶段端点 {0} 返回 {1}，换端点", e.Cand.Source, nex.Code);
+                                    break;
+                                }
                                 catch { retry = true; }
                                 if (retry) await Task.Delay(300).ConfigureAwait(false);
                             }

@@ -115,8 +115,14 @@ namespace GhBooster.Tests
             DownloadJobState.Canceled(j, null);
             Check("任务: Canceled 是终态", j.Status == JobStatus.Canceled && DownloadJobState.IsTerminal(j.Status));
 
+            // 【12】Canceled 不再允许变 Failed：用独立 job 测 Failed，并断言 Canceled→Failed 被拒
+            DownloadJob jcf = new DownloadJob();
+            DownloadJobState.Probing(jcf, null);
+            DownloadJobState.Downloading(jcf, null);
+            DownloadJobState.Failed(jcf, "失败原因");
+            Check("任务: Failed + 消息", jcf.Status == JobStatus.Failed && jcf.Message == "失败原因" && DownloadJobState.IsTerminal(jcf.Status));
             DownloadJobState.Failed(j, "失败原因");
-            Check("任务: Failed + 消息", j.Status == JobStatus.Failed && j.Message == "失败原因" && DownloadJobState.IsTerminal(j.Status));
+            Check("状态机：Canceled→Failed 被拒绝", j.Status == JobStatus.Canceled);
 
             DownloadJob jc = new DownloadJob();
             DownloadJobState.Probing(jc, null); DownloadJobState.Downloading(jc, null); DownloadJobState.Completed(jc, null);

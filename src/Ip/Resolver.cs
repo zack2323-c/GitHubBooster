@@ -155,12 +155,22 @@ namespace GhBooster
                         return Finish(r, mirrors);
                     }
                 }
-                if (rest.StartsWith("releases", StringComparison.OrdinalIgnoreCase) || rest.Length == 0)
+                if (rest.Length == 0)
                 {
                     r.Kind = UrlKind.RepoPage;
                     r.Normalized = url;
                     r.FileName = r.Repo + ".zip";
                     r.Hint = "这是仓库页面：可直接下载源码压缩包，或复制仓库地址去「克隆」页";
+                    return Finish(r, mirrors);
+                }
+                if (rest.StartsWith("releases", StringComparison.OrdinalIgnoreCase))
+                {
+                    // 【P3-10】releases / releases/latest / releases/tag/... 是发布列表页，不是文件。
+                    // 以前当成仓库页 → 下载整个源码 zip，用户以为在下 release。
+                    r.Kind = UrlKind.Unknown;
+                    r.Normalized = url;
+                    r.FileName = r.Repo + "-release";
+                    r.Hint = "这是发布页，不是文件；请在 releases 页面里选择具体资产（.exe/.zip）链接";
                     return Finish(r, mirrors);
                 }
                 r.Kind = UrlKind.Unknown;

@@ -78,13 +78,15 @@ namespace GhBooster
                             // 【P1-04】单流也写 .ghdl，否则暂停/继续时断点不可信，
                             // ResumeOrUnique 会另起一个 (2).part，文件越堆越多。
                             string sidecarPath = job.SavePath + ".ghdl";
-                            DownloadEngine.SaveStreamSidecar(sidecarPath, job.NormalizedUrl, job.TotalBytes, job.DoneBytes);
 
                             using (Stream s = await resp.Content.ReadAsStreamAsync().ConfigureAwait(false))
                             // FileShare 必须是 ReadWrite：如果同一个文件还有别的任务/句柄在用，
                             // 用 FileShare.Read 会直接抛"对路径的访问被拒绝"。
                             using (FileStream fs = new FileStream(partPath, mode, FileAccess.Write, FileShare.ReadWrite, 1 << 20))
                             {
+                                // 【P2-7】先打开/截断成功再写 sidecar：否则 sidecar 会指向一个
+                                // 没截断的满尺寸 .part，下次从 EOF 续传得到全零文件。
+                                DownloadEngine.SaveStreamSidecar(sidecarPath, job.NormalizedUrl, job.TotalBytes, job.DoneBytes);
                                 byte[] buf = new byte[1 << 20];
                                 Stopwatch sw = Stopwatch.StartNew();
                                 long window = 0;

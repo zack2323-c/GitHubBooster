@@ -174,7 +174,13 @@ namespace GhBooster
                 DownloadJobState.Downloading(job, string.IsNullOrEmpty(job.Warning) ? "连接 " + eps.Count + " 条线路" : job.Warning);
                 Report(job);
 
-                bool rangeOk = probes.Any(p => p.Ok && p.AcceptRanges);
+                // 【P2-5】只看最终进入 eps 的端点：被淘汰的旧版本/错误页支持 Range 会误导引擎选分片
+                bool rangeOk = false;
+                foreach (Endpoint e in eps)
+                {
+                    int ci = cands.IndexOf(e.Cand);
+                    if (ci >= 0 && probes[ci] != null && probes[ci].Ok && probes[ci].AcceptRanges) { rangeOk = true; break; }
+                }
                 if (!rangeOk || total <= 2 * 1024 * 1024)
                 {
                     await SingleStreamAsync(job, eps, ct, mySeq).ConfigureAwait(false);
@@ -310,6 +316,12 @@ namespace GhBooster
                     delegate { return job.Cancelled || job.RunSeq != mySeq; });
                 if (!string.IsNullOrEmpty(err))
                 {
+                    // 【P2-6】收尾被取消（新一轮接手/用户删除）不是失败，别写 Failed 状态
+                    if (err == "任务已取消，未落盘")
+                    {
+                        Util.Log("收尾已取消，不写失败状态：" + job.FileName);
+                        return false;
+                    }
                     Fail(job, err);
                     return false;
                 }

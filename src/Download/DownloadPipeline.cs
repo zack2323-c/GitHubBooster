@@ -57,6 +57,8 @@ namespace GhBooster
             note = null;
             int okCount = 0, htmlCount = 0, tinyCount = 0;
             const long TinyBytes = 16 * 1024;
+            Dictionary<long, int> lengthCounts = new Dictionary<long, int>();
+            int bestCount = 0;
 
             // 第一遍：统计（ok / 网页错误页 / 异常小 / 最大长度）
             for (int i = 0; i < probes.Length; i++)
@@ -68,12 +70,25 @@ namespace GhBooster
                 if (!p.Ok) continue;
                 okCount++;
                 if (IsHtmlErrorPage(cands[i], p)) { htmlCount++; continue; }
-                // 【修正】只有「文本类小响应」才算错误页；二进制的合法小文件（图标/脚本/配置）放行，
-                // 否则 P4 用 1KB 假文件跑下载会被整体误判。真正的 .html/.htm 下载也不算错误页。
-                if (p.Length >= 0 && p.Length < TinyBytes && IsTextLike(p) && !IsHtmlFileUrl(cands[i])) tinyCount++;
-                if (p.Length > total) total = p.Length;   // 【P0-2】取最大长度，而不是第一个
+                // 【修正】tiny 规则只对 release 资产生效：README.md（text/plain）、3KB 的 zip
+                // 都是合法小文件，不能因为「小」就判定失败。
+                if (p.Length >= 0 && p.Length < TinyBytes && IsReleaseAssetUrl(cands[i])) tinyCount++;
+                if (p.Length >= 0)
+                {
+                    int cnt;
+                    lengthCounts[p.Length] = lengthCounts.TryGetValue(p.Length, out cnt) ? cnt + 1 : 1;
+                }
             }
 
+            // 【P2-4】total 取「出现次数最多的长度」，平票取最大；不再被单个 559B 错误页带偏
+            foreach (KeyValuePair<long, int> kv in lengthCounts)
+            {
+                if (total < 0 || kv.Value > bestCount || (kv.Value == bestCount && kv.Key > total))
+                {
+                    total = kv.Key;
+                    bestCount = kv.Value;
+                }
+            }
             if (okCount > 0 && htmlCount == okCount)
                 note = "所有线路都返回网页错误页（镜像可能限流或需要登录），已停止下载";
             else if (okCount > 0 && tinyCount == okCount - htmlCount && tinyCount > 0)
@@ -102,6 +117,13 @@ namespace GhBooster
                 e.Cand = cands[i];
                 eps.Add(e);   // 【中等-1】len<0（无 Content-Length）也允许进入，只是不参与 total
             }
+        }
+
+        /// <summary>URL 是否是 release 资产（只有这类 URL 的「小响应」才当错误页）。</summary>
+        static bool IsReleaseAssetUrl(Candidate cand)
+        {
+            string u = cand != null && cand.Url != null ? cand.Url : "";
+            return u.IndexOf("/releases/download/", StringComparison.OrdinalIgnoreCase) >= 0;
         }
 
         /// <summary>URL 是否以 .html/.htm 结尾（用户明确要下的网页文件，不是错误页）。</summary>
