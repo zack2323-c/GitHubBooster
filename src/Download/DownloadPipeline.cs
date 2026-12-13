@@ -49,6 +49,9 @@ namespace GhBooster
         ///   - 所有成功响应都异常小（&lt; 16KB）→ 提示可能不是目标文件。
         /// note 非空表示探测阶段就该放弃，不要再盲试。
         /// </summary>
+        /// <summary>「异常小」阈值：小于它且是文本/json 的 release 响应按错误页处理。</summary>
+        const long TinyBytes = 16 * 1024;
+
         public static void BuildEndpointsEx(List<Candidate> cands, ProbeResult[] probes, List<Endpoint> eps,
                                             out long total, out string dispName, out string note)
         {
@@ -57,7 +60,6 @@ namespace GhBooster
             note = null;
             int okCount = 0, htmlCount = 0, tinyCount = 0;
             bool hasUnknownLength = false;
-            const long TinyBytes = 16 * 1024;
             Dictionary<long, int> lengthCounts = new Dictionary<long, int>();
             int bestCount = 0;
 
@@ -97,7 +99,7 @@ namespace GhBooster
             if (okCount > 0 && htmlCount == okCount)
                 note = "所有线路都返回网页错误页（镜像可能限流或需要登录），已停止下载";
             else if (okCount > 0 && tinyCount == okCount - htmlCount && tinyCount > 0)
-                note = "所有线路返回的内容都异常小（< 16KB），可能不是目标文件，已停止下载";
+                note = "所有线路返回的内容都异常小（< " + (TinyBytes / 1024) + "KB），可能不是目标文件，已停止下载";
 
             // 第二遍：构建端点（整体异常时 eps 保持为空，让 RunAsync 直接失败）
             if (note != null) return;
@@ -145,8 +147,11 @@ namespace GhBooster
         static bool IsTinyErrorCandidate(Candidate cand, ProbeResult p)
         {
             if (p == null || !p.Ok) return false;
-            if (p.Length < 0 || p.Length >= 16 * 1024) return false;
+            if (p.Length < 0 || p.Length >= TinyBytes) return false;
             if (!IsReleaseAssetUrl(cand)) return false;
+            // 【G1】真实资产都带 Content-Disposition（attachment; filename=...），错误页没有；
+            // 4KB 的 SHA256SUMS.txt 被镜像标成 text/plain 时，这一句能救回来。
+            if (!string.IsNullOrEmpty(p.DispositionName)) return false;
             string ct = p.ContentType ?? "";
             return ct.StartsWith("text/", StringComparison.OrdinalIgnoreCase) ||
                    ct.IndexOf("json", StringComparison.OrdinalIgnoreCase) >= 0;

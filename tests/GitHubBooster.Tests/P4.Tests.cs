@@ -529,6 +529,21 @@ namespace GhBooster.Tests
                     List<Endpoint> ef = new List<Endpoint>();
                     DownloadPipeline.BuildEndpointsEx(cf, pf, ef, out ta, out da, out na);
                     Check("P4-56 F1 小体积 release 资产不被当错误页", ef.Count == 1 && string.IsNullOrEmpty(na), "eps=" + ef.Count + " note=" + na);
+
+                    // G1: 4KB SHA256SUMS.txt（text/plain，但带 Content-Disposition）
+                    List<Candidate> cg = new List<Candidate>();
+                    cg.Add(new Candidate("https://example.com/releases/download/v1/SHA256SUMS.txt", "rel", true));
+                    ProbeResult[] pg = new ProbeResult[] { new ProbeResult { Ok = true, Length = 4096, ContentType = "text/plain", DispositionName = "SHA256SUMS.txt" } };
+                    List<Endpoint> eg = new List<Endpoint>();
+                    DownloadPipeline.BuildEndpointsEx(cg, pg, eg, out ta, out da, out na);
+                    Check("P4-57 G1 带 Content-Disposition 的小文本附件不被当错误页", eg.Count == 1 && string.IsNullOrEmpty(na), "eps=" + eg.Count + " note=" + na);
+
+                    // H1: 3 条 text/html 的 chunked 响应不应算「可用」
+                    List<Task<ProbeResult>> ts = new List<Task<ProbeResult>>();
+                    ts.Add(Task.FromResult(new ProbeResult { Ok = true, Length = -1, ContentType = "text/html", Url = "http://x/a" }));
+                    ts.Add(Task.FromResult(new ProbeResult { Ok = true, Length = -1, ContentType = "text/html", Url = "http://x/b" }));
+                    ts.Add(Task.FromResult(new ProbeResult { Ok = true, Length = -1, ContentType = "text/html", Url = "http://x/c" }));
+                    Check("P4-58 H1 html chunked 不算可用", HttpProbeService.CountOk(ts) == 0, "count=" + HttpProbeService.CountOk(ts));
                 }
                 Check("P4-43 看门狗传入 wasSystemProxy", SourceContains("UI", "AppLifecycleHost.cs", "OnProxyDied(wasSystemProxy)"));
                 Check("P4-22 空闲阈值默认（隧道 60 / HTTP 120）", text.Contains("TunnelIdleMs = 60000") && text.Contains("HttpIdleMs = 120000"), "源码未找到 TunnelIdleMs/HttpIdleMs 默认值");

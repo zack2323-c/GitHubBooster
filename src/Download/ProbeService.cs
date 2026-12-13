@@ -77,10 +77,26 @@ namespace GhBooster
         {
             int n = 0;
             foreach (Task<ProbeResult> t in tasks)
-                // 【P3】只看 Ok：全是 chunked（len=-1）的镜像也要能凑够「3 条可用」提前继续，
-                // 错误页由后面的 BuildEndpointsEx 把关。
-                if (t.Status == TaskStatus.RanToCompletion && t.Result != null && t.Result.Ok) n++;
+            {
+                if (t.Status != TaskStatus.RanToCompletion || t.Result == null || !t.Result.Ok) continue;
+                // 【H1】text/html 的 chunked 限流页/登录页不算「可用」，
+                // 否则 3 条限流页会凑满早退条件，把 2 秒后才响应的好线路丢掉。
+                if (IsHtmlLike(t.Result)) continue;
+                n++;
+            }
             return n;
+        }
+
+        /// <summary>响应是否是网页（用户明确要下 .html/.htm 的除外）。</summary>
+        static bool IsHtmlLike(ProbeResult p)
+        {
+            string ct = p.ContentType ?? "";
+            if (ct.IndexOf("text/html", StringComparison.OrdinalIgnoreCase) < 0) return false;
+            string u = p.Url ?? "";
+            int q = u.IndexOf('?');
+            if (q >= 0) u = u.Substring(0, q);
+            return !(u.EndsWith(".html", StringComparison.OrdinalIgnoreCase) ||
+                     u.EndsWith(".htm", StringComparison.OrdinalIgnoreCase));
         }
     }
 
