@@ -25,8 +25,9 @@ namespace GhBooster
             // 【小问题】用有符号差值比较冷却时间，避免 Environment.TickCount 49.7 天回绕后
             // 「now >= CooldownUntil」长时间为假、端点永远不可用。
             if (unchecked((int)(now - CooldownUntil)) < 0) return false;
-            // 【小优化】MaxConcurrency 为 0 时按 1 算（否则端点永远不可用）
-            return Active < Math.Max(1, MaxConcurrency);
+            // 【P3】MaxConcurrency=0 = 备用线路：正常调度不可用，只在 Pick() 的兜底分支里
+            // 各挂 1 路（否则「自动模式只走最快一条」会变成「副线各挂 1 路」）。
+            return MaxConcurrency > 0 && Active < MaxConcurrency;
         }
     }
 

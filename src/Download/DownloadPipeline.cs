@@ -246,14 +246,15 @@ namespace GhBooster
 
             if (mode == DownloadMode.Auto)
             {
-                // 自动：只选最快的那一条，其余置 0（调度器会跳过，仅在故障时兜底）
+                // 自动：只选最快的那一条；其余置 0，正常调度会跳过，
+                // 只有在首选故障/跑满时由 Pick() 的兜底分支各挂 1 路。
                 for (int i = 0; i < eps.Count; i++)
                 {
                     eps[i].MaxConcurrency = i == 0 ? Math.Max(2, connections) : 0;
                     eps[i].InitialMax = eps[i].MaxConcurrency;
                 }
                 long bestMs = probes.First(p => p.Url == eps[0].Cand.Url).ElapsedMs;
-                Util.Log("自动选择最快线路：{0}（{1}ms），独占 {2} 并发；其余 {3} 条仅故障备用",
+                Util.Log("自动选择最快线路：{0}（{1}ms），独占 {2} 并发；其余 {3} 条仅在首选故障/跑满时各兜底 1 路",
                     eps[0].Cand.Source, bestMs, eps[0].MaxConcurrency, eps.Count - 1);
             }
             else

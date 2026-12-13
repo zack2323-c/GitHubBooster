@@ -544,6 +544,14 @@ namespace GhBooster.Tests
                     ts.Add(Task.FromResult(new ProbeResult { Ok = true, Length = -1, ContentType = "text/html", Url = "http://x/b" }));
                     ts.Add(Task.FromResult(new ProbeResult { Ok = true, Length = -1, ContentType = "text/html", Url = "http://x/c" }));
                     Check("P4-58 H1 html chunked 不算可用", HttpProbeService.CountOk(ts) == 0, "count=" + HttpProbeService.CountOk(ts));
+
+                    // P4-59: Auto 模式下备用线路（MaxConcurrency=0）正常调度不可用
+                    Endpoint epReserve = new Endpoint();
+                    epReserve.MaxConcurrency = 0;
+                    Check("P4-59 备用线路正常调度不可用", !epReserve.Available(Environment.TickCount));
+                    Endpoint epPrimary = new Endpoint();
+                    epPrimary.MaxConcurrency = 2;
+                    Check("P4-59 首选线路可用", epPrimary.Available(Environment.TickCount));
                 }
                 Check("P4-43 看门狗传入 wasSystemProxy", SourceContains("UI", "AppLifecycleHost.cs", "OnProxyDied(wasSystemProxy)"));
                 Check("P4-22 空闲阈值默认（隧道 60 / HTTP 120）", text.Contains("TunnelIdleMs = 60000") && text.Contains("HttpIdleMs = 120000"), "源码未找到 TunnelIdleMs/HttpIdleMs 默认值");
