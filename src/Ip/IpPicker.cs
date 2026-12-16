@@ -358,17 +358,29 @@ namespace GhBooster
             {
                 if (Cache.TryGetValue(host, out ce) && ce.Expire > Clock.Now && ce.GoodIps != null && ce.GoodIps.Count > 0
                     && ce.Verified && (ce.Mode == mode || (mode == PickMode.Fast && ce.Mode == PickMode.Full)))
-                    return FilterFast(host, new List<string>(ce.GoodIps), allowUnknown);
+                    return PickAllResult(host, ce, mode, allowUnknown);
             }
             await PickAsync(host, port, ct, allowFallback, mode).ConfigureAwait(false);
             lock (Lock)
             {
                 if (Cache.TryGetValue(host, out ce) && ce.GoodIps != null && ce.GoodIps.Count > 0
                     && ce.Verified && (ce.Mode == mode || (mode == PickMode.Fast && ce.Mode == PickMode.Full)))
-                    return FilterFast(host, new List<string>(ce.GoodIps), allowUnknown);
+                    return PickAllResult(host, ce, mode, allowUnknown);
             }
             return new List<string>();
         }
+        /// <summary>
+        /// 【修复】Full 模式返回全部已验证可用 IP（不按 2500ms 过滤）；Fast 模式才只保留快的。
+        /// 之前 Full 也走 FilterFast：hosts 优选在抖动时拿到 5574ms 的 github.com 可用线路，
+        /// 被 2500ms 过滤成空 → 「hosts 优选 github.com 失败，跳过」→ hosts 缺 github.com。
+        /// </summary>
+        static List<string> PickAllResult(string host, CacheEntry ce, PickMode mode, bool allowUnknown)
+        {
+            List<string> list = new List<string>(ce.GoodIps);
+            if (mode == PickMode.Full) return list;
+            return FilterFast(host, list, allowUnknown);
+        }
+
         /// <summary>只保留首字节 &lt;= 2500ms 的候选；未知延迟默认拒绝，仅 allowUnknown=true（代理 fallback）放行。</summary>
         static List<string> FilterFast(string host, List<string> ips, bool allowUnknown = false)
         {
