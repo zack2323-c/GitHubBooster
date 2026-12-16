@@ -1,7 +1,6 @@
 GitHub 加速器 — src 源码结构说明（分类版）
 ==========================================
 生成日期：2026-12-10
-对应版本：v0.1.0（AssemblyInfo 0.1.0.0；README / CHANGELOG 已统一）
 目录：GitHub Booster Project\GitHubBooster\src
 规模：68 个 .cs 文件 / 15,523 行
 技术栈：C# 7.3 / .NET Framework 4.x / WinForms
