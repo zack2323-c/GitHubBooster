@@ -1,6 +1,6 @@
 # GitHub Booster
 
-一款独立的 Windows 桌面工具，加快 **GitHub 的下载、克隆和优化itHub浏览**。
+一款独立的 Windows 桌面工具，加快 **GitHub 的下载、克隆和优化GitHub浏览**。
 
 > 独立 Windows 桌面工具：把 GitHub 的下载、克隆、网页访问都放到浏览器外面做。
 > 程序源码与构建脚本全部使用 ASCII 路径，避免中文路径在命令行 / 构建链上出问题。
